@@ -17,6 +17,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 -- -----------------------------------------------------------------------------
 -- BƯỚC 1: DROP TẤT CẢ BẢNG CŨ (NẾU CÓ) ĐỂ ĐẢM BẢO DATABASE LUÔN SẠCH VÀ CHUẨN
 -- -----------------------------------------------------------------------------
+DROP TABLE IF EXISTS user_activity_logs;
 DROP TABLE IF EXISTS email_outbox;
 DROP TABLE IF EXISTS food_fulfillment;
 DROP TABLE IF EXISTS booking_checkin;
@@ -182,6 +183,7 @@ CREATE TABLE showtime_seats (
 -- 11. Mã giảm giá & Khuyến mãi (Voucher)
 CREATE TABLE promotions (
     promotion_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    cinema_id BIGINT NULL,
     promotion_name VARCHAR(150) NOT NULL,
     description TEXT NULL,
     voucher_code VARCHAR(50) NULL UNIQUE,
@@ -195,7 +197,8 @@ CREATE TABLE promotions (
     usage_limit INT NULL,
     usage_count INT NOT NULL DEFAULT 0,
     per_user_limit INT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    CONSTRAINT fk_promotions_cinema FOREIGN KEY (cinema_id) REFERENCES cinemas(cinema_id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 12. Danh mục sản phẩm F&B dùng chung
@@ -310,6 +313,7 @@ CREATE TABLE booking_items (
 CREATE TABLE inquiries (
     inquiry_id BIGINT AUTO_INCREMENT PRIMARY KEY,
     user_id BIGINT NULL,
+    cinema_id BIGINT NULL,
     full_name VARCHAR(100) NOT NULL,
     email VARCHAR(255) NOT NULL,
     phone VARCHAR(20) NULL,
@@ -322,7 +326,8 @@ CREATE TABLE inquiries (
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     responded_at DATETIME NULL,
     CONSTRAINT fk_inquiries_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE SET NULL,
-    CONSTRAINT fk_inquiries_assigned FOREIGN KEY (assigned_to) REFERENCES users(user_id) ON DELETE SET NULL
+    CONSTRAINT fk_inquiries_assigned FOREIGN KEY (assigned_to) REFERENCES users(user_id) ON DELETE SET NULL,
+    CONSTRAINT fk_inquiries_cinema FOREIGN KEY (cinema_id) REFERENCES cinemas(cinema_id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 19. Xác thực OTP & Đặt lại mật khẩu

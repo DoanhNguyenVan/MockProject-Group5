@@ -13,6 +13,8 @@ public class AdminFeedbackDto {
     private String inquiryStatus;
     private Long assignedTo;
     private String assignedToName;
+    private Long cinemaId;
+    private String cinemaName;
     private String adminResponse;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -172,5 +174,21 @@ public class AdminFeedbackDto {
 
     public void setRespondedAt(LocalDateTime respondedAt) {
         this.respondedAt = respondedAt;
+    }
+
+    public Long getCinemaId() {
+        return cinemaId;
+    }
+
+    public void setCinemaId(Long cinemaId) {
+        this.cinemaId = cinemaId;
+    }
+
+    public String getCinemaName() {
+        return cinemaName;
+    }
+
+    public void setCinemaName(String cinemaName) {
+        this.cinemaName = cinemaName;
     }
 }

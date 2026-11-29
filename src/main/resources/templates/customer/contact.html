@@ -253,6 +253,17 @@
                     <div id="contactTopicError" class="field-error-msg"></div>
                   </div>
 
+                  <div class="col-md-6">
+                    <label for="contactCinema" class="form-label small text-secondary fw-semibold">Cinema Branch (Optional)</label>
+                    <select id="contactCinema" name="cinemaId" class="form-select form-select-dark">
+                      <option value="">General / All Cinemas</option>
+                      <option th:each="c : ${cinemas}"
+                              th:value="${c.cinemaId}"
+                              th:text="${c.cinemaName}"
+                              th:selected="${enteredCinemaId != null and enteredCinemaId == c.cinemaId}">BOX Cinema Hà Nội</option>
+                    </select>
+                  </div>
+
                   <div class="col-12">
                     <label for="contactMessage" class="form-label small text-secondary fw-semibold">Your Message *</label>
                     <textarea

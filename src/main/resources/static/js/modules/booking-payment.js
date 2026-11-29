@@ -119,10 +119,11 @@ export function initPayment(doc = document) {
     }
 
     try {
+      const showtimeId = doc.getElementById("bookingApp")?.dataset?.showtimeId || null;
       const res = await fetch("/api/vouchers/validate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ voucherCode: code.trim().toUpperCase(), orderAmount })
+        body: JSON.stringify({ voucherCode: code.trim().toUpperCase(), orderAmount, showtimeId })
       });
       const data = await res.json();
       if (data.success) {
@@ -173,8 +174,9 @@ export function initPayment(doc = document) {
       voucherListContainer.classList.remove("d-none");
 
       const amount = getBaseSubtotal();
+      const showtimeId = doc.getElementById("bookingApp")?.dataset?.showtimeId || "";
       try {
-        const res = await fetch(`/api/vouchers/available?amount=${amount}`);
+        const res = await fetch(`/api/vouchers/available?amount=${amount}${showtimeId ? '&showtimeId=' + encodeURIComponent(showtimeId) : ''}`);
         const promos = await res.json();
         if (!promos || !promos.length) {
           voucherListContainer.innerHTML = "<div class='text-muted small p-2'>No vouchers available for this order.</div>";

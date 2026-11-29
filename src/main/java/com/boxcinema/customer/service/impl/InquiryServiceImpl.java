@@ -1,6 +1,7 @@
 package com.boxcinema.customer.service.impl;
 
 import com.boxcinema.common.entity.Inquiry;
+import com.boxcinema.common.repository.CinemaRepository;
 import com.boxcinema.common.repository.InquiryRepository;
 import com.boxcinema.common.service.EmailService;
 import com.boxcinema.customer.service.InquiryService;
@@ -19,16 +20,29 @@ public class InquiryServiceImpl implements InquiryService {
     private static final Logger log = LoggerFactory.getLogger(InquiryServiceImpl.class);
 
     private final InquiryRepository inquiryRepository;
+    private final CinemaRepository cinemaRepository;
     private final EmailService emailService;
 
     public InquiryServiceImpl(InquiryRepository inquiryRepository,
                               @Autowired(required = false) EmailService emailService) {
+        this(inquiryRepository, null, emailService);
+    }
+
+    public InquiryServiceImpl(InquiryRepository inquiryRepository,
+                              CinemaRepository cinemaRepository,
+                              @Autowired(required = false) EmailService emailService) {
         this.inquiryRepository = inquiryRepository;
+        this.cinemaRepository = cinemaRepository;
         this.emailService = emailService;
     }
 
     @Override
     public Inquiry createInquiry(String fullName, String email, String phone, String topic, String message, Long userId) {
+        return createInquiry(fullName, email, phone, topic, message, userId, null);
+    }
+
+    @Override
+    public Inquiry createInquiry(String fullName, String email, String phone, String topic, String message, Long userId, Long cinemaId) {
         if (fullName == null || fullName.trim().length() < 2) {
             throw new IllegalArgumentException("Please enter your full name (at least 2 characters).");
         }
@@ -50,6 +64,11 @@ public class InquiryServiceImpl implements InquiryService {
                 message.trim()
         );
         inquiry.setUserId(userId);
+
+        if (cinemaId != null && cinemaRepository != null) {
+            cinemaRepository.findById(cinemaId).ifPresent(inquiry::setCinema);
+        }
+
         Inquiry saved = inquiryRepository.save(inquiry);
 
         // Dispatch confirmation email asynchronously after transaction commits

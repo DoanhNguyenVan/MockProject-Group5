@@ -1225,6 +1225,8 @@ export function initBooking(doc = document) {
 
   function showBooking(value) {
     data = validateBooking(value);
+    const appEl = el("App");
+    if (appEl && data.showtimeId) appEl.dataset.showtimeId = String(data.showtimeId);
     el("PreviewNotice").hidden = data.preview !== true;
     el("PreviewNotice").querySelector("span").textContent = preview
       ? "Sample screening, seats and prices. No seats are reserved and no payment is taken."

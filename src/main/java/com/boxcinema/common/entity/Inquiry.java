@@ -15,6 +15,10 @@ public class Inquiry {
     @Column(name = "user_id")
     private Long userId;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "cinema_id")
+    private Cinema cinema;
+
     @Column(name = "full_name", length = 100, nullable = false)
     private String fullName;
 
@@ -87,6 +91,14 @@ public class Inquiry {
 
     public void setUserId(Long userId) {
         this.userId = userId;
+    }
+
+    public Cinema getCinema() {
+        return cinema;
+    }
+
+    public void setCinema(Cinema cinema) {
+        this.cinema = cinema;
     }
 
     public String getFullName() {

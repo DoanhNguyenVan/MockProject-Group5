@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -136,6 +137,9 @@ public class AdminShowtimeServiceImpl implements AdminShowtimeService {
         validateRequest(request);
 
         Showtime existing = getShowtimeById(id);
+        if (existing.getStartAt().isBefore(LocalDateTime.now())) {
+            throw new IllegalArgumentException("Cannot edit a showtime that has already started or ended!");
+        }
 
         Movie movie = movieRepository.findById(request.getMovieId())
                 .orElseThrow(() -> new IllegalArgumentException("Movie not found with ID: " + request.getMovieId()));
@@ -237,6 +241,9 @@ public class AdminShowtimeServiceImpl implements AdminShowtimeService {
         }
         if (!request.getEndAt().isAfter(request.getStartAt())) {
             throw new IllegalArgumentException("End time must be after start time!");
+        }
+        if (request.getStartAt().isBefore(LocalDateTime.now())) {
+            throw new IllegalArgumentException("Start time cannot be in the past!");
         }
     }
 }

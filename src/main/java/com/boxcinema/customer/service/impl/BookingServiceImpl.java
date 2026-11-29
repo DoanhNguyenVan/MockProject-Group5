@@ -148,8 +148,11 @@ public class BookingServiceImpl implements BookingService {
         if (request.getVoucherCode() != null && !request.getVoucherCode().isBlank()) {
             try {
                 BigDecimal subtotalForVoucher = booking.getSubtotal();
+                Long cinemaId = (showtime.getRoom() != null && showtime.getRoom().getCinema() != null)
+                        ? showtime.getRoom().getCinema().getCinemaId()
+                        : null;
                 BigDecimal discount = promotionService.validateAndCalculateDiscount(
-                        request.getVoucherCode(), subtotalForVoucher, currentUserId);
+                        request.getVoucherCode(), subtotalForVoucher, currentUserId, cinemaId);
                 Promotion promo = promotionService.findByVoucherCode(request.getVoucherCode());
                 booking.setPromotion(promo);
                 booking.setVoucherCodeSnapshot(request.getVoucherCode().toUpperCase());

@@ -24,12 +24,22 @@ public class PromotionServiceImpl implements PromotionService {
 
     @Override
     public List<Promotion> getAvailablePromotions(BigDecimal orderAmount) {
+        return getAvailablePromotions(orderAmount, null);
+    }
+
+    @Override
+    public List<Promotion> getAvailablePromotions(BigDecimal orderAmount, Long cinemaId) {
         BigDecimal amount = orderAmount != null ? orderAmount : BigDecimal.ZERO;
-        return promotionRepository.findAvailableForOrder(LocalDateTime.now(), amount);
+        return promotionRepository.findAvailableForOrder(LocalDateTime.now(), amount, cinemaId);
     }
 
     @Override
     public BigDecimal validateAndCalculateDiscount(String voucherCode, BigDecimal orderAmount, Long userId) {
+        return validateAndCalculateDiscount(voucherCode, orderAmount, userId, null);
+    }
+
+    @Override
+    public BigDecimal validateAndCalculateDiscount(String voucherCode, BigDecimal orderAmount, Long userId, Long cinemaId) {
         if (voucherCode == null || voucherCode.isBlank()) {
             throw new IllegalArgumentException("Please enter a voucher code.");
         }
@@ -41,6 +51,14 @@ public class PromotionServiceImpl implements PromotionService {
 
         Promotion p = opt.get();
         LocalDateTime now = LocalDateTime.now();
+
+        // 0. Cinema branch restriction check
+        if (p.getCinema() != null) {
+            if (cinemaId == null || !p.getCinema().getCinemaId().equals(cinemaId)) {
+                throw new IllegalArgumentException(
+                        "Voucher code \"" + voucherCode + "\" is only valid at " + p.getCinema().getCinemaName() + ".");
+            }
+        }
 
         // 1. Status check
         if (!"ACTIVE".equalsIgnoreCase(p.getStatus())) {

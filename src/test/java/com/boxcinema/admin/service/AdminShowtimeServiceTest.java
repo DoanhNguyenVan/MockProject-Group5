@@ -76,8 +76,8 @@ class AdminShowtimeServiceTest {
         request.setMovieId(100L);
         request.setCinemaId(1L);
         request.setRoomId(10L);
-        request.setStartAt(LocalDateTime.of(2026, 11, 23, 18, 0));
-        request.setEndAt(LocalDateTime.of(2026, 11, 23, 20, 30));
+        request.setStartAt(LocalDateTime.now().plusDays(1).withHour(18).withMinute(0));
+        request.setEndAt(LocalDateTime.now().plusDays(1).withHour(20).withMinute(30));
         request.setBasePrice(new BigDecimal("120000"));
         request.setStatus("ACTIVE");
 
@@ -101,8 +101,8 @@ class AdminShowtimeServiceTest {
         request.setMovieId(100L);
         request.setCinemaId(1L);
         request.setRoomId(10L);
-        request.setStartAt(LocalDateTime.of(2026, 11, 23, 18, 0));
-        request.setEndAt(LocalDateTime.of(2026, 11, 23, 20, 30));
+        request.setStartAt(LocalDateTime.now().plusDays(1).withHour(18).withMinute(0));
+        request.setEndAt(LocalDateTime.now().plusDays(1).withHour(20).withMinute(30));
 
         when(movieRepository.findById(100L)).thenReturn(Optional.of(movie));
         when(roomRepository.findById(10L)).thenReturn(Optional.of(room1));
@@ -122,8 +122,8 @@ class AdminShowtimeServiceTest {
         request.setMovieId(100L);
         request.setCinemaId(2L); // HCM selected, but room1 is in Hanoi
         request.setRoomId(10L);
-        request.setStartAt(LocalDateTime.of(2026, 11, 23, 18, 0));
-        request.setEndAt(LocalDateTime.of(2026, 11, 23, 20, 30));
+        request.setStartAt(LocalDateTime.now().plusDays(1).withHour(18).withMinute(0));
+        request.setEndAt(LocalDateTime.now().plusDays(1).withHour(20).withMinute(30));
 
         when(movieRepository.findById(100L)).thenReturn(Optional.of(movie));
         when(roomRepository.findById(10L)).thenReturn(Optional.of(room1));
@@ -170,8 +170,8 @@ class AdminShowtimeServiceTest {
         request.setMovieId(100L);
         request.setCinemaId(999L); // Malicious input trying another cinema
         request.setRoomId(10L);
-        request.setStartAt(LocalDateTime.of(2026, 11, 23, 18, 0));
-        request.setEndAt(LocalDateTime.of(2026, 11, 23, 20, 30));
+        request.setStartAt(LocalDateTime.now().plusDays(1).withHour(18).withMinute(0));
+        request.setEndAt(LocalDateTime.now().plusDays(1).withHour(20).withMinute(30));
 
         when(movieRepository.findById(100L)).thenReturn(Optional.of(movie));
         when(roomRepository.findById(10L)).thenReturn(Optional.of(room1));
@@ -182,6 +182,58 @@ class AdminShowtimeServiceTest {
 
         assertNotNull(created);
         assertEquals(1L, request.getCinemaId()); // Overwritten to manager's cinema
+    }
+
+    @Test
+    void createShowtime_throwsWhenStartAtInPast() {
+        AdminShowtimeRequestDto request = new AdminShowtimeRequestDto();
+        request.setMovieId(100L);
+        request.setCinemaId(1L);
+        request.setRoomId(10L);
+        request.setStartAt(LocalDateTime.now().minusHours(2));
+        request.setEndAt(LocalDateTime.now().plusHours(1));
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
+                adminShowtimeService.createShowtime(request)
+        );
+
+        assertTrue(ex.getMessage().contains("Start time cannot be in the past"));
+    }
+
+    @Test
+    void updateShowtime_throwsWhenStartAtInPast() {
+        AdminShowtimeRequestDto request = new AdminShowtimeRequestDto();
+        request.setMovieId(100L);
+        request.setCinemaId(1L);
+        request.setRoomId(10L);
+        request.setStartAt(LocalDateTime.now().minusHours(1));
+        request.setEndAt(LocalDateTime.now().plusHours(2));
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
+                adminShowtimeService.updateShowtime(10L, request)
+        );
+
+        assertTrue(ex.getMessage().contains("Start time cannot be in the past"));
+    }
+
+    @Test
+    void updateShowtime_throwsWhenExistingShowtimeInPast() {
+        Showtime pastShowtime = new Showtime(movie, room1, LocalDateTime.now().minusDays(1), LocalDateTime.now().minusDays(1).plusHours(2), new BigDecimal("75000"));
+        pastShowtime.setShowtimeId(99L);
+        when(showtimeRepository.findById(99L)).thenReturn(Optional.of(pastShowtime));
+
+        AdminShowtimeRequestDto request = new AdminShowtimeRequestDto();
+        request.setMovieId(100L);
+        request.setCinemaId(1L);
+        request.setRoomId(10L);
+        request.setStartAt(LocalDateTime.now().plusDays(1));
+        request.setEndAt(LocalDateTime.now().plusDays(1).plusHours(2));
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
+                adminShowtimeService.updateShowtime(99L, request)
+        );
+
+        assertTrue(ex.getMessage().contains("Cannot edit a showtime that has already started or ended"));
     }
 
     @Test

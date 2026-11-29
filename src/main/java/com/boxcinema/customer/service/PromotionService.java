@@ -13,6 +13,10 @@ public interface PromotionService {
      */
     List<Promotion> getAvailablePromotions(BigDecimal orderAmount);
 
+    default List<Promotion> getAvailablePromotions(BigDecimal orderAmount, Long cinemaId) {
+        return getAvailablePromotions(orderAmount);
+    }
+
     /**
      * Validates a voucher code and calculates the discount amount.
      * Throws IllegalArgumentException with a user-friendly message on failure.
@@ -23,6 +27,10 @@ public interface PromotionService {
      * @return the computed discount amount (never negative, never exceeds orderAmount)
      */
     BigDecimal validateAndCalculateDiscount(String voucherCode, BigDecimal orderAmount, Long userId);
+
+    default BigDecimal validateAndCalculateDiscount(String voucherCode, BigDecimal orderAmount, Long userId, Long cinemaId) {
+        return validateAndCalculateDiscount(voucherCode, orderAmount, userId);
+    }
 
     /**
      * Looks up a promotion by voucher code (case-insensitive).

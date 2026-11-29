@@ -280,7 +280,14 @@
         <span aria-hidden="true">◷</span>
         <span>Showtimes</span>
       </a>
-
+      <a href="/manager/feedbacks" th:href="@{/manager/feedbacks}" th:attr="aria-current=${activeSection == 'feedbacks' ? 'page' : null}">
+        <span aria-hidden="true">✉</span>
+        <span>Customer Feedback</span>
+      </a>
+      <a href="/manager/vouchers" th:href="@{/manager/vouchers}" th:attr="aria-current=${activeSection == 'vouchers' ? 'page' : null}">
+        <span aria-hidden="true">✧</span>
+        <span>Vouchers</span>
+      </a>
     </nav>
 
     <div class="admin-sidebar-bottom">

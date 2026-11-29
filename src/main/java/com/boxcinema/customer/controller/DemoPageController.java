@@ -60,6 +60,7 @@ public class DemoPageController {
     @GetMapping("/contact")
     public String contactPage(Model model, HttpSession session) {
         model.addAttribute("activePage", "contact");
+        model.addAttribute("cinemas", cinemaService.getAllActiveCinemas());
         UserSummaryDto currentUser = (UserSummaryDto) session.getAttribute(SessionConstants.CURRENT_USER);
         if (currentUser != null) {
             model.addAttribute("currentUser", currentUser);
@@ -72,6 +73,7 @@ public class DemoPageController {
             @RequestParam("fullName") String fullName,
             @RequestParam("email") String email,
             @RequestParam(value = "phone", required = false) String phone,
+            @RequestParam(value = "cinemaId", required = false) Long cinemaId,
             @RequestParam("topic") String topic,
             @RequestParam("message") String message,
             HttpSession session,
@@ -81,7 +83,7 @@ public class DemoPageController {
         Long userId = (currentUser != null) ? currentUser.getUserId() : null;
 
         try {
-            Inquiry saved = inquiryService.createInquiry(fullName, email, phone, topic, message, userId);
+            Inquiry saved = inquiryService.createInquiry(fullName, email, phone, topic, message, userId, cinemaId);
             redirectAttributes.addFlashAttribute(
                     "contactSuccessMessage",
                     "Thank you! Your inquiry has been successfully submitted with ticket #" + saved.getInquiryId()
@@ -94,6 +96,7 @@ public class DemoPageController {
             redirectAttributes.addFlashAttribute("enteredFullName", fullName);
             redirectAttributes.addFlashAttribute("enteredEmail", email);
             redirectAttributes.addFlashAttribute("enteredPhone", phone);
+            redirectAttributes.addFlashAttribute("enteredCinemaId", cinemaId);
             redirectAttributes.addFlashAttribute("enteredTopic", topic);
             redirectAttributes.addFlashAttribute("enteredMessage", message);
             return "redirect:/contact";

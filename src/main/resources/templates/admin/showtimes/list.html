@@ -160,8 +160,14 @@
                   </td>
                   <td style="text-align: center;">
                     <div class="d-inline-flex gap-1">
-                      <button type="button" class="admin-button" style="padding: 4px 8px; font-size: 12px;"
+                      <button th:if="${st.startAt.isAfter(T(java.time.LocalDateTime).now())}"
+                              type="button" class="admin-button" style="padding: 4px 8px; font-size: 12px;"
                               th:attr="onclick='openEditShowtimeModal(this.closest(\'tr\'))'" title="Edit Showtime">
+                        Edit
+                      </button>
+                      <button th:unless="${st.startAt.isAfter(T(java.time.LocalDateTime).now())}"
+                              type="button" class="admin-button" style="padding: 4px 8px; font-size: 12px; opacity: 0.45; cursor: not-allowed;"
+                              disabled title="Cannot edit past or ongoing showtime">
                         Edit
                       </button>
                       <button type="button" class="admin-button text-danger" style="padding: 4px 8px; font-size: 12px;"
@@ -370,8 +376,15 @@
       now.setHours(now.getHours() + 1, 0, 0, 0);
       const tzOffset = now.getTimezoneOffset() * 60000;
       const localISOTime = (new Date(now - tzOffset)).toISOString().slice(0, 16);
-      document.getElementById('modalStartAt').value = localISOTime;
-      document.getElementById('modalEndAt').value = '';
+      const currentMin = (new Date(Date.now() - tzOffset)).toISOString().slice(0, 16);
+
+      const startInput = document.getElementById('modalStartAt');
+      const endInput = document.getElementById('modalEndAt');
+      startInput.min = currentMin;
+      endInput.min = currentMin;
+
+      startInput.value = localISOTime;
+      endInput.value = '';
 
       modal.showModal();
     }
@@ -380,6 +393,13 @@
       const modal = document.getElementById('showtimeModal');
       const form = document.getElementById('showtimeForm');
       const id = tr.getAttribute('data-id');
+      const startAt = tr.getAttribute('data-start-at');
+      const endAt = tr.getAttribute('data-end-at');
+
+      if (startAt && new Date(startAt) < new Date()) {
+        alert('This showtime has already started or ended and cannot be edited.');
+        return;
+      }
 
       document.getElementById('modalTitle').textContent = 'Edit Showtime #' + id;
       document.getElementById('modalSubtitle').textContent = 'Update showtime information';
@@ -395,14 +415,21 @@
       document.getElementById('modalCinemaSelect').value = cinemaId || '';
       onCinemaChange(cinemaId, roomId);
 
+      const now = new Date();
+      const tzOffset = now.getTimezoneOffset() * 60000;
+      const currentMin = (new Date(now.getTime() - tzOffset)).toISOString().slice(0, 16);
+
+      const startInput = document.getElementById('modalStartAt');
+      const endInput = document.getElementById('modalEndAt');
+      startInput.min = currentMin;
+      endInput.min = currentMin;
+
       // Format ISO LocalDateTime string for datetime-local (slice to yyyy-MM-ddTHH:mm)
-      const startAt = tr.getAttribute('data-start-at');
-      const endAt = tr.getAttribute('data-end-at');
       if (startAt) {
-        document.getElementById('modalStartAt').value = startAt.slice(0, 16);
+        startInput.value = startAt.slice(0, 16);
       }
       if (endAt) {
-        document.getElementById('modalEndAt').value = endAt.slice(0, 16);
+        endInput.value = endAt.slice(0, 16);
       }
 
       modal.showModal();
@@ -471,6 +498,10 @@
       const selectedMovie = movieSelect.options[movieSelect.selectedIndex];
       const startAtVal = document.getElementById('modalStartAt').value;
 
+      if (startAtVal) {
+        document.getElementById('modalEndAt').min = startAtVal;
+      }
+
       if (!selectedMovie || !selectedMovie.hasAttribute('data-duration') || !startAtVal) {
         return;
       }
@@ -488,6 +519,25 @@
       const tzOffset = endDate.getTimezoneOffset() * 60000;
       const localEndISO = (new Date(endDate - tzOffset)).toISOString().slice(0, 16);
       document.getElementById('modalEndAt').value = localEndISO;
+    }
+
+    // Client-side form validation before submitting
+    const showtimeFormEl = document.getElementById('showtimeForm');
+    if (showtimeFormEl) {
+      showtimeFormEl.addEventListener('submit', function(e) {
+        const startAtVal = document.getElementById('modalStartAt').value;
+        const endAtVal = document.getElementById('modalEndAt').value;
+        if (startAtVal && new Date(startAtVal) < new Date()) {
+          e.preventDefault();
+          alert('Start time cannot be in the past!');
+          return false;
+        }
+        if (startAtVal && endAtVal && new Date(endAtVal) <= new Date(startAtVal)) {
+          e.preventDefault();
+          alert('End time must be after start time!');
+          return false;
+        }
+      });
     }
 
     // Quick client-side search across visible rows

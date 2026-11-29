@@ -55,6 +55,10 @@ public class Promotion {
     @Column(name = "status", nullable = false, length = 20)
     private String status = "ACTIVE";
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "cinema_id")
+    private Cinema cinema;
+
     public Promotion() {}
 
     // Getters and Setters
@@ -96,4 +100,7 @@ public class Promotion {
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+
+    public Cinema getCinema() { return cinema; }
+    public void setCinema(Cinema cinema) { this.cinema = cinema; }
 }

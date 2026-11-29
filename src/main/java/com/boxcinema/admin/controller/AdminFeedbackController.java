@@ -5,6 +5,7 @@ import com.boxcinema.admin.dto.AdminFeedbackStatsDto;
 import com.boxcinema.admin.service.AdminFeedbackService;
 import com.boxcinema.common.constant.SessionConstants;
 import com.boxcinema.common.dto.UserSummaryDto;
+import com.boxcinema.common.repository.CinemaRepository;
 import com.boxcinema.common.util.SecurityContextUtils;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.data.domain.Page;
@@ -24,13 +25,17 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class AdminFeedbackController {
 
     private final AdminFeedbackService feedbackService;
+    private final CinemaRepository cinemaRepository;
 
-    public AdminFeedbackController(AdminFeedbackService feedbackService) {
+    public AdminFeedbackController(AdminFeedbackService feedbackService,
+                                   CinemaRepository cinemaRepository) {
         this.feedbackService = feedbackService;
+        this.cinemaRepository = cinemaRepository;
     }
 
     @GetMapping
     public String listFeedbacks(
+            @RequestParam(name = "cinemaId", required = false) Long cinemaId,
             @RequestParam(name = "status", required = false, defaultValue = "") String status,
             @RequestParam(name = "topic", required = false, defaultValue = "") String topic,
             @RequestParam(name = "search", required = false, defaultValue = "") String search,
@@ -40,11 +45,13 @@ public class AdminFeedbackController {
             HttpSession session
     ) {
         Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size)));
-        Page<AdminFeedbackDto> feedbackPage = feedbackService.getFeedbacks(status, topic, search, pageable);
-        AdminFeedbackStatsDto stats = feedbackService.getStatistics();
+        Page<AdminFeedbackDto> feedbackPage = feedbackService.getFeedbacks(cinemaId, status, topic, search, pageable);
+        AdminFeedbackStatsDto stats = feedbackService.getStatistics(cinemaId);
 
         model.addAttribute("feedbacks", feedbackPage);
         model.addAttribute("stats", stats);
+        model.addAttribute("selectedCinemaId", cinemaId);
+        model.addAttribute("cinemas", cinemaRepository.findAll());
         model.addAttribute("selectedStatus", status != null ? status : "");
         model.addAttribute("selectedTopic", topic != null ? topic : "");
         model.addAttribute("searchQuery", search != null ? search : "");

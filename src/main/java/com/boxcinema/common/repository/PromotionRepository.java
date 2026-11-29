@@ -16,14 +16,26 @@ public interface PromotionRepository extends JpaRepository<Promotion, Long> {
 
     Optional<Promotion> findByVoucherCodeIgnoreCase(String voucherCode);
 
-    /** All ACTIVE promotions whose window covers now and have remaining usage. */
+    List<Promotion> findByCinema_CinemaIdOrderByPromotionIdDesc(Long cinemaId);
+
+    boolean existsByVoucherCodeIgnoreCase(String voucherCode);
+
+    boolean existsByVoucherCodeIgnoreCaseAndPromotionIdNot(String voucherCode, Long promotionId);
+
+    /** All ACTIVE promotions whose window covers now and match optional cinemaId (null cinema = global). */
     @Query("SELECT p FROM Promotion p WHERE p.status = 'ACTIVE' " +
            "AND (p.startAt IS NULL OR p.startAt <= :now) " +
            "AND (p.endAt IS NULL OR p.endAt >= :now) " +
            "AND (p.minOrderAmount IS NULL OR p.minOrderAmount <= :orderAmount) " +
+           "AND (:cinemaId IS NULL OR p.cinema IS NULL OR p.cinema.cinemaId = :cinemaId) " +
            "ORDER BY p.discountValue DESC")
     List<Promotion> findAvailableForOrder(@Param("now") LocalDateTime now,
-                                          @Param("orderAmount") BigDecimal orderAmount);
+                                          @Param("orderAmount") BigDecimal orderAmount,
+                                          @Param("cinemaId") Long cinemaId);
+
+    default List<Promotion> findAvailableForOrder(LocalDateTime now, BigDecimal orderAmount) {
+        return findAvailableForOrder(now, orderAmount, null);
+    }
 
     /** Count how many times a user has used a specific promotion via bookings. */
     @Query(value = "SELECT COUNT(*) FROM bookings b WHERE b.promotion_id = :promotionId AND b.user_id = :userId " +

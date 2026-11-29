@@ -6,9 +6,17 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
 public interface AdminFeedbackService {
-    Page<AdminFeedbackDto> getFeedbacks(String status, String topic, String search, Pageable pageable);
+    Page<AdminFeedbackDto> getFeedbacks(Long cinemaId, String status, String topic, String search, Pageable pageable);
 
-    AdminFeedbackStatsDto getStatistics();
+    default Page<AdminFeedbackDto> getFeedbacks(String status, String topic, String search, Pageable pageable) {
+        return getFeedbacks(null, status, topic, search, pageable);
+    }
+
+    AdminFeedbackStatsDto getStatistics(Long cinemaId);
+
+    default AdminFeedbackStatsDto getStatistics() {
+        return getStatistics(null);
+    }
 
     AdminFeedbackDto getFeedbackById(Long inquiryId);
 

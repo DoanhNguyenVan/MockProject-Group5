@@ -16,8 +16,11 @@ public interface InquiryRepository extends JpaRepository<Inquiry, Long> {
     List<Inquiry> findByInquiryStatusOrderByCreatedAtDesc(String inquiryStatus);
 
     long countByInquiryStatus(String inquiryStatus);
+    long countByCinema_CinemaId(Long cinemaId);
+    long countByInquiryStatusAndCinema_CinemaId(String inquiryStatus, Long cinemaId);
 
-    @Query("SELECT i FROM Inquiry i WHERE " +
+    @Query(value = "SELECT i FROM Inquiry i LEFT JOIN FETCH i.cinema c WHERE " +
+           "(:cinemaId IS NULL OR c.cinemaId = :cinemaId) AND " +
            "(:status IS NULL OR :status = '' OR i.inquiryStatus = :status) AND " +
            "(:topic IS NULL OR :topic = '' OR LOWER(i.inquiryTopic) = LOWER(:topic)) AND " +
            "(:search IS NULL OR :search = '' OR " +
@@ -26,9 +29,24 @@ public interface InquiryRepository extends JpaRepository<Inquiry, Long> {
            " LOWER(i.phone) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
            " LOWER(i.message) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
            " CAST(i.inquiryId AS string) LIKE CONCAT('%', :search, '%')) " +
-           "ORDER BY i.createdAt DESC")
-    Page<Inquiry> findWithFilters(@Param("status") String status,
+           "ORDER BY i.createdAt DESC",
+           countQuery = "SELECT COUNT(i) FROM Inquiry i WHERE " +
+           "(:cinemaId IS NULL OR i.cinema.cinemaId = :cinemaId) AND " +
+           "(:status IS NULL OR :status = '' OR i.inquiryStatus = :status) AND " +
+           "(:topic IS NULL OR :topic = '' OR LOWER(i.inquiryTopic) = LOWER(:topic)) AND " +
+           "(:search IS NULL OR :search = '' OR " +
+           " LOWER(i.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+           " LOWER(i.email) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+           " LOWER(i.phone) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+           " LOWER(i.message) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+           " CAST(i.inquiryId AS string) LIKE CONCAT('%', :search, '%'))")
+    Page<Inquiry> findWithFilters(@Param("cinemaId") Long cinemaId,
+                                  @Param("status") String status,
                                   @Param("topic") String topic,
                                   @Param("search") String search,
                                   Pageable pageable);
+
+    default Page<Inquiry> findWithFilters(String status, String topic, String search, Pageable pageable) {
+        return findWithFilters(null, status, topic, search, pageable);
+    }
 }

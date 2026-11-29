@@ -38,12 +38,12 @@ public class AdminFeedbackServiceImpl implements AdminFeedbackService {
 
     @Override
     @Transactional(readOnly = true)
-    public Page<AdminFeedbackDto> getFeedbacks(String status, String topic, String search, Pageable pageable) {
+    public Page<AdminFeedbackDto> getFeedbacks(Long cinemaId, String status, String topic, String search, Pageable pageable) {
         String cleanStatus = (status != null && !status.isBlank() && !status.equalsIgnoreCase("ALL")) ? status.trim().toUpperCase() : null;
         String cleanTopic = (topic != null && !topic.isBlank() && !topic.equalsIgnoreCase("ALL")) ? topic.trim() : null;
         String cleanSearch = (search != null && !search.isBlank()) ? search.trim() : null;
 
-        Page<Inquiry> entities = inquiryRepository.findWithFilters(cleanStatus, cleanTopic, cleanSearch, pageable);
+        Page<Inquiry> entities = inquiryRepository.findWithFilters(cinemaId, cleanStatus, cleanTopic, cleanSearch, pageable);
 
         Map<Long, String> adminNamesCache = new HashMap<>();
 
@@ -52,12 +52,26 @@ public class AdminFeedbackServiceImpl implements AdminFeedbackService {
 
     @Override
     @Transactional(readOnly = true)
-    public AdminFeedbackStatsDto getStatistics() {
-        long total = inquiryRepository.count();
-        long pending = inquiryRepository.countByInquiryStatus("PENDING");
-        long inProgress = inquiryRepository.countByInquiryStatus("IN_PROGRESS");
-        long resolved = inquiryRepository.countByInquiryStatus("RESOLVED");
-        long closed = inquiryRepository.countByInquiryStatus("CLOSED");
+    public AdminFeedbackStatsDto getStatistics(Long cinemaId) {
+        long total;
+        long pending;
+        long inProgress;
+        long resolved;
+        long closed;
+
+        if (cinemaId == null) {
+            total = inquiryRepository.count();
+            pending = inquiryRepository.countByInquiryStatus("PENDING");
+            inProgress = inquiryRepository.countByInquiryStatus("IN_PROGRESS");
+            resolved = inquiryRepository.countByInquiryStatus("RESOLVED");
+            closed = inquiryRepository.countByInquiryStatus("CLOSED");
+        } else {
+            total = inquiryRepository.countByCinema_CinemaId(cinemaId);
+            pending = inquiryRepository.countByInquiryStatusAndCinema_CinemaId("PENDING", cinemaId);
+            inProgress = inquiryRepository.countByInquiryStatusAndCinema_CinemaId("IN_PROGRESS", cinemaId);
+            resolved = inquiryRepository.countByInquiryStatusAndCinema_CinemaId("RESOLVED", cinemaId);
+            closed = inquiryRepository.countByInquiryStatusAndCinema_CinemaId("CLOSED", cinemaId);
+        }
 
         return new AdminFeedbackStatsDto(total, pending, inProgress, resolved, closed);
     }
@@ -149,6 +163,11 @@ public class AdminFeedbackServiceImpl implements AdminFeedbackService {
         dto.setCreatedAt(entity.getCreatedAt());
         dto.setUpdatedAt(entity.getUpdatedAt());
         dto.setRespondedAt(entity.getRespondedAt());
+
+        if (entity.getCinema() != null) {
+            dto.setCinemaId(entity.getCinema().getCinemaId());
+            dto.setCinemaName(entity.getCinema().getCinemaName());
+        }
 
         if (entity.getAssignedTo() != null) {
             String adminName = adminNamesCache.computeIfAbsent(entity.getAssignedTo(), id -> {

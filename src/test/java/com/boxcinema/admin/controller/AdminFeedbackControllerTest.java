@@ -5,6 +5,7 @@ import com.boxcinema.admin.dto.AdminFeedbackStatsDto;
 import com.boxcinema.admin.service.AdminFeedbackService;
 import com.boxcinema.common.config.SecurityConfig;
 import com.boxcinema.common.dto.UserSummaryDto;
+import com.boxcinema.common.repository.CinemaRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -36,6 +37,9 @@ class AdminFeedbackControllerTest {
     @MockBean
     private AdminFeedbackService feedbackService;
 
+    @MockBean
+    private CinemaRepository cinemaRepository;
+
     @Test
     void testListFeedbacksRendersViewSuccessfully() throws Exception {
         AdminFeedbackStatsDto stats = new AdminFeedbackStatsDto(10, 3, 2, 4, 1);
@@ -50,8 +54,8 @@ class AdminFeedbackControllerTest {
 
         Page<AdminFeedbackDto> page = new PageImpl<>(Collections.singletonList(dto), PageRequest.of(0, 10), 1);
 
-        when(feedbackService.getFeedbacks(any(), any(), any(), any())).thenReturn(page);
-        when(feedbackService.getStatistics()).thenReturn(stats);
+        when(feedbackService.getFeedbacks(any(), any(), any(), any(), any())).thenReturn(page);
+        when(feedbackService.getStatistics(any())).thenReturn(stats);
 
         mockMvc.perform(get("/admin/feedbacks")
                         .with(user("admin").roles("ADMIN"))

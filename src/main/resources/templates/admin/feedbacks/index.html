@@ -60,7 +60,7 @@
         <div class="admin-toolbar mb-4">
           <form method="get" action="/admin/feedbacks" class="row g-2 align-items-end w-100 m-0">
             <!-- Search Keyword -->
-            <div class="col-12 col-md-4 p-1">
+            <div class="col-12 col-md-3 p-1">
               <label for="search" class="form-label admin-form-label mb-1">Search Customer / Message / Ticket</label>
               <div class="admin-search-wrap w-100">
                 <input type="search" id="search" name="search" class="admin-input w-100"
@@ -69,8 +69,20 @@
               </div>
             </div>
 
+            <!-- Filter Cinema -->
+            <div class="col-6 col-md-2 p-1">
+              <label for="cinemaId" class="form-label admin-form-label mb-1">Cinema</label>
+              <select id="cinemaId" name="cinemaId" class="admin-input w-100">
+                <option value="" th:selected="${selectedCinemaId == null}">All Cinemas</option>
+                <option th:each="c : ${cinemas}"
+                        th:value="${c.cinemaId}"
+                        th:text="${c.cinemaName}"
+                        th:selected="${selectedCinemaId != null and selectedCinemaId == c.cinemaId}">Cinema Name</option>
+              </select>
+            </div>
+
             <!-- Filter Status -->
-            <div class="col-6 col-md-3 p-1">
+            <div class="col-6 col-md-2 p-1">
               <label for="status" class="form-label admin-form-label mb-1">Status</label>
               <select id="status" name="status" class="admin-input w-100">
                 <option value="" th:selected="${selectedStatus == ''}">All Statuses</option>
@@ -123,6 +135,8 @@
                   <!-- Ticket & Date -->
                   <td>
                     <span class="badge" style="background: rgba(255, 255, 255, 0.08); font-family: monospace; font-size: 11px; padding: 3px 6px; border: 1px solid rgba(255, 255, 255, 0.12);" th:text="${fb.ticketCode}">#BOX-REQ-1</span>
+                    <div th:if="${fb.cinemaName != null}" class="badge bg-secondary bg-opacity-25 text-light mt-1 d-block" style="font-size: 10px; text-align: left;" th:text="${fb.cinemaName}">BOX Cinema Hà Nội</div>
+                    <div th:unless="${fb.cinemaName != null}" class="badge bg-dark text-secondary mt-1 d-block" style="font-size: 10px; text-align: left;">General / All</div>
                     <div class="text-secondary small mt-1" th:text="${#temporals.format(fb.createdAt, 'yyyy-MM-dd HH:mm')}">2026-11-24 10:00</div>
                   </td>
 
