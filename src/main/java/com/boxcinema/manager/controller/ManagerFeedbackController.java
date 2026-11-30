@@ -59,6 +59,13 @@ public class ManagerFeedbackController {
         Long cinemaId = resolveManagerCinemaId(authentication, session);
         if (cinemaId == null) {
             model.addAttribute("errorMessage", "Your account is not assigned to any cinema. Please contact an Administrator.");
+            model.addAttribute("cinema", null);
+            model.addAttribute("feedbacks", Page.empty());
+            model.addAttribute("stats", new AdminFeedbackStatsDto(0, 0, 0, 0, 0));
+            model.addAttribute("selectedStatus", status != null ? status : "");
+            model.addAttribute("selectedTopic", topic != null ? topic : "");
+            model.addAttribute("searchQuery", search != null ? search : "");
+            model.addAttribute("activeSection", "feedbacks");
             return "manager/feedbacks/list";
         }
 

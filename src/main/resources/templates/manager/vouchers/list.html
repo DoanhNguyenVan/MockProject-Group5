@@ -112,12 +112,12 @@
 
                   <!-- Discount -->
                   <td>
-                    <div th:if="${v.discountType == 'PERCENT'}" class="fw-bold text-info">
+                    <div th:if="${v.discountType == 'PERCENT' and v.discountValue != null}" class="fw-bold text-info">
                       <span th:text="${#numbers.formatDecimal(v.discountValue, 0, 0)} + '% OFF'">20% OFF</span>
                       <div class="text-secondary small fw-normal" th:if="${v.maxDiscount != null}"
                            th:text="'Max: ' + ${#numbers.formatDecimal(v.maxDiscount, 0, 'COMMA', 0, 'POINT')} + ' đ'">Max: 50,000 đ</div>
                     </div>
-                    <div th:if="${v.discountType == 'FIXED'}" class="fw-bold text-warning">
+                    <div th:if="${v.discountType == 'FIXED' and v.discountValue != null}" class="fw-bold text-warning">
                       <span th:text="${#numbers.formatDecimal(v.discountValue, 0, 'COMMA', 0, 'POINT')} + ' đ OFF'">30,000 đ OFF</span>
                     </div>
                   </td>
@@ -132,8 +132,8 @@
 
                   <!-- Validity -->
                   <td style="font-size: 12px;">
-                    <div><span class="text-secondary">From:</span> <span th:text="${#temporals.format(v.startAt, 'dd/MM/yyyy HH:mm')}">01/12/2026</span></div>
-                    <div><span class="text-secondary">To:</span> <span th:text="${#temporals.format(v.endAt, 'dd/MM/yyyy HH:mm')}">31/12/2026</span></div>
+                    <div><span class="text-secondary">From:</span> <span th:text="${v.startAt != null ? #temporals.format(v.startAt, 'dd/MM/yyyy HH:mm') : 'N/A'}">01/12/2026</span></div>
+                    <div><span class="text-secondary">To:</span> <span th:text="${v.endAt != null ? #temporals.format(v.endAt, 'dd/MM/yyyy HH:mm') : 'N/A'}">31/12/2026</span></div>
                   </td>
 
                   <!-- Limits -->
@@ -160,7 +160,7 @@
                 </tr>
 
                 <!-- Empty State -->
-                <tr th:if="${#lists.isEmpty(promotions)}">
+                <tr th:if="${promotions == null or #lists.isEmpty(promotions)}">
                   <td colspan="8" class="text-center py-5">
                     <div class="admin-empty">
                       <span style="font-size: 28px;">✧</span>

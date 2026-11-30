@@ -43,6 +43,11 @@ public class ManagerShowtimeController {
         Long cinemaId = resolveManagerCinemaId(authentication, session);
         if (cinemaId == null) {
             model.addAttribute("errorMessage", "Your account is not assigned to any cinema. Please contact an Administrator.");
+            model.addAttribute("cinema", null);
+            model.addAttribute("showtimes", java.util.Collections.emptyList());
+            model.addAttribute("rooms", java.util.Collections.emptyList());
+            model.addAttribute("movies", showtimeService.getAllMovies());
+            model.addAttribute("selectedStatus", status != null ? status : "ALL");
             return "manager/showtimes/list";
         }
 

@@ -122,7 +122,7 @@
                 </tr>
               </thead>
               <tbody>
-                <tr th:each="fb : ${feedbacks.content}">
+                <tr th:if="${feedbacks != null and feedbacks.content != null}" th:each="fb : ${feedbacks.content}">
                   <!-- Ticket & Date -->
                   <td>
                     <span class="badge" style="background: rgba(255, 255, 255, 0.08); font-family: monospace; font-size: 11px; padding: 3px 6px; border: 1px solid rgba(255, 255, 255, 0.12);" th:text="${fb.ticketCode}">#BOX-REQ-1</span>
@@ -186,7 +186,7 @@
                 </tr>
 
                 <!-- Empty State -->
-                <tr th:if="${#lists.isEmpty(feedbacks.content)}">
+                <tr th:if="${feedbacks == null or feedbacks.content == null or #lists.isEmpty(feedbacks.content)}">
                   <td colspan="7" class="text-center py-5">
                     <div class="admin-empty">
                       <span style="font-size: 28px;">✉</span>
@@ -201,7 +201,7 @@
           </div>
 
           <!-- Pagination Controls -->
-          <div th:if="${feedbacks.totalPages > 1}" class="admin-pagination d-flex justify-content-between align-items-center flex-wrap gap-2 px-4 py-3"
+          <div th:if="${feedbacks != null and feedbacks.totalPages > 1}" class="admin-pagination d-flex justify-content-between align-items-center flex-wrap gap-2 px-4 py-3"
                style="border-top: 1px solid var(--box-border-color); background: var(--box-bg-elevated);">
             <div style="font-size: 13px; color: var(--box-text-muted);">
               Showing page <strong style="color: var(--box-text-primary);" th:text="${feedbacks.number + 1}">1</strong> of <strong style="color: var(--box-text-primary);" th:text="${feedbacks.totalPages}">5</strong>

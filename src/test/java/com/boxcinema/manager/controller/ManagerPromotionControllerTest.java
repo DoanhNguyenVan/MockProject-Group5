@@ -70,6 +70,19 @@ class ManagerPromotionControllerTest {
     }
 
     @Test
+    void listVouchers_whenManagerHasNoCinema_rendersViewWithWarning() throws Exception {
+        UserSummaryDto unassignedManager = new UserSummaryDto(99L, "Unassigned", "unassigned@boxcinema.vn", "0900000000", "MANAGER");
+        // cinemaId is null
+
+        mockMvc.perform(get("/manager/vouchers")
+                        .with(user("unassigned@boxcinema.vn").roles("MANAGER"))
+                        .sessionAttr(SessionConstants.CURRENT_USER, unassignedManager))
+                .andExpect(status().isOk())
+                .andExpect(view().name("manager/vouchers/list"))
+                .andExpect(model().attributeExists("errorMessage", "promotions"));
+    }
+
+    @Test
     void listVouchers_asCustomer_isForbidden() throws Exception {
         mockMvc.perform(get("/manager/vouchers")
                         .with(user("customer@gmail.com").roles("CUSTOMER")))
