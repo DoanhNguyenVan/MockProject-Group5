@@ -23,11 +23,13 @@ public class InquiryServiceImpl implements InquiryService {
     private final CinemaRepository cinemaRepository;
     private final EmailService emailService;
 
-    public InquiryServiceImpl(InquiryRepository inquiryRepository,
-                              @Autowired(required = false) EmailService emailService) {
+    /** For tests only — avoids needing a CinemaRepository mock. */
+    InquiryServiceImpl(InquiryRepository inquiryRepository,
+                       EmailService emailService) {
         this(inquiryRepository, null, emailService);
     }
 
+    @Autowired
     public InquiryServiceImpl(InquiryRepository inquiryRepository,
                               CinemaRepository cinemaRepository,
                               @Autowired(required = false) EmailService emailService) {
