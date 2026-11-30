@@ -140,16 +140,9 @@ public class SecurityConfig {
                 .securityContext(sc -> sc.securityContextRepository(securityContextRepository))
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
                 .csrf(csrf -> csrf.ignoringRequestMatchers(
-                        "/api/quick-booking/**",
-                        "/api/booking/showtimes/**",
-                        "/api/payments/**",
-                        "/api/bookings/**",
-                        "/api/customer/bookings/**",
-                        "/api/food/**",
-                        "/api/vouchers/**",
-                        "/api/auth/**",
-                        "/api/chat/**",
-                        "/api/account/**"))
+                        "/api/payments/payos/webhook",
+                        "/api/payments/payos/payout/webhook",
+                        "/api/chat/**"))
                 .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()))
                 .exceptionHandling(ex -> ex
                         .defaultAuthenticationEntryPointFor(

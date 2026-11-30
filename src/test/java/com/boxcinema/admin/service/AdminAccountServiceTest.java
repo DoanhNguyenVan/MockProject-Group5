@@ -108,4 +108,37 @@ class AdminAccountServiceTest {
         assertThrows(IllegalStateException.class,
                 () -> service.updateAccount(1L, "Self Admin", "0900012345", "STAFF", null, 1L));
     }
+
+    @Test
+    void cannotCreateAccountWithAdminRoleOrPromoteOtherUserToAdmin() {
+        when(repository.existsByEmail("newadmin@example.com")).thenReturn(false);
+        when(repository.existsByPhone("0912345678")).thenReturn(false);
+        assertThrows(IllegalArgumentException.class,
+                () -> service.createAccount("New Admin", "newadmin@example.com", "0912345678", "ADMIN", null, "Admin@123", 1L));
+        verify(repository, never()).saveAndFlush(any());
+
+        User staffUser = user(8L, "STAFF", "ACTIVE");
+        when(repository.findByIdForUpdate(8L)).thenReturn(Optional.of(staffUser));
+        when(repository.existsByPhoneAndUserIdNot("0900012345", 8L)).thenReturn(false);
+        assertThrows(IllegalArgumentException.class,
+                () -> service.updateAccount(8L, "Staff User", "0900012345", "ADMIN", null, 1L));
+        User otherAdmin = user(2L, "ADMIN", "ACTIVE");
+        when(repository.findByIdForUpdate(2L)).thenReturn(Optional.of(otherAdmin));
+        when(repository.existsByPhoneAndUserIdNot("0900012345", 2L)).thenReturn(false);
+        assertThrows(IllegalStateException.class,
+                () -> service.updateAccount(2L, "Renamed Admin", "0900012345", "ADMIN", null, 1L));
+        assertThrows(IllegalStateException.class,
+                () -> service.changeLockStatus(2L, true, 1L));
+        verify(repository, never()).saveAndFlush(any());
+
+        // Self-admin CAN update own name & phone while keeping ADMIN role
+        User selfAdmin = user(1L, "ADMIN", "ACTIVE");
+        when(repository.findByIdForUpdate(1L)).thenReturn(Optional.of(selfAdmin));
+        when(repository.existsByPhoneAndUserIdNot("0988776655", 1L)).thenReturn(false);
+        service.updateAccount(1L, "My Updated Admin Name", "0988776655", "ADMIN", null, 1L);
+        assertEquals("My Updated Admin Name", selfAdmin.getFullName());
+        assertEquals("0988776655", selfAdmin.getPhone());
+        assertEquals("ADMIN", selfAdmin.getRole());
+        verify(repository).saveAndFlush(selfAdmin);
+    }
 }

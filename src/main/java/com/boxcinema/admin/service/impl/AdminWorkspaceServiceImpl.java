@@ -26,7 +26,7 @@ public class AdminWorkspaceServiceImpl implements AdminWorkspaceService {
     private static final Set<String> SHOWTIME_STATUSES = Set.of("ACTIVE", "CANCELLED", "INACTIVE");
     private static final Set<String> PROMO_STATUSES = Set.of("ACTIVE", "INACTIVE");
     private static final Set<String> DISCOUNT_TYPES = Set.of("PERCENT", "FIXED");
-    private static final Set<String> STAFF_ROLES = Set.of("STAFF", "MANAGER", "ADMIN");
+    private static final Set<String> STAFF_ROLES = Set.of("STAFF", "MANAGER");
     private static final Set<String> STAFF_STATUSES = Set.of("ACTIVE", "LOCKED", "INACTIVE");
 
     private final AdminWorkspaceJdbcRepository adminRepository;

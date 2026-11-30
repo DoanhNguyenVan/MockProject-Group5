@@ -129,6 +129,9 @@ public class AdminAccountService {
         if (normalizedRole == null) {
             normalizedRole = "STAFF";
         }
+        if ("ADMIN".equalsIgnoreCase(normalizedRole)) {
+            throw new IllegalArgumentException("Cannot assign ADMIN role via web interface. Administrator accounts can only be inserted directly in the database.");
+        }
         String pwdToEncode = (rawPassword != null && !rawPassword.trim().isEmpty()) ? rawPassword.trim() : "Staff@123";
         if (pwdToEncode.length() < 6) {
             throw new IllegalArgumentException("Password must be at least 6 characters.");
@@ -170,19 +173,17 @@ public class AdminAccountService {
         }
 
         String oldRole = target.getRole() != null ? target.getRole().trim().toUpperCase(Locale.ROOT) : "CUSTOMER";
-        boolean roleChanged = !oldRole.equals(normalizedRole);
-
-        if (roleChanged) {
-            if (actorId.equals(target.getUserId()) && !"ADMIN".equalsIgnoreCase(normalizedRole)) {
+        if ("ADMIN".equalsIgnoreCase(oldRole)) {
+            if (!actorId.equals(target.getUserId())) {
+                throw new IllegalStateException("You cannot modify another administrator's account.");
+            }
+            if (!"ADMIN".equalsIgnoreCase(normalizedRole)) {
                 throw new IllegalStateException("You cannot demote your own administrator role.");
             }
-            if ("ADMIN".equalsIgnoreCase(oldRole)
-                    && !"ADMIN".equalsIgnoreCase(normalizedRole)
-                    && "ACTIVE".equalsIgnoreCase(target.getAccountStatus())
-                    && userRepository.countByRoleIgnoreCaseAndAccountStatusIgnoreCase("ADMIN", "ACTIVE") <= 1) {
-                throw new IllegalStateException("Cannot demote the last active administrator.");
-            }
+        } else if ("ADMIN".equalsIgnoreCase(normalizedRole)) {
+            throw new IllegalArgumentException("Cannot assign ADMIN role via web interface. Administrator accounts can only be inserted directly in the database.");
         }
+        boolean roleChanged = !oldRole.equals(normalizedRole);
 
         target.setFullName(cleanName);
         target.setPhone(cleanPhone);
@@ -213,9 +214,8 @@ public class AdminAccountService {
         if (lock && actorId.equals(target.getUserId())) {
             throw new IllegalStateException("You cannot lock your own admin account.");
         }
-        if (lock && "ADMIN".equalsIgnoreCase(target.getRole())
-                && userRepository.countByRoleIgnoreCaseAndAccountStatusIgnoreCase("ADMIN", "ACTIVE") <= 1) {
-            throw new IllegalStateException("Cannot lock the last active administrator.");
+        if ("ADMIN".equalsIgnoreCase(target.getRole())) {
+            throw new IllegalStateException("Administrator accounts cannot be locked or unlocked via web interface.");
         }
         target.setAccountStatus(lock ? "LOCKED" : "ACTIVE");
         userRepository.saveAndFlush(target);

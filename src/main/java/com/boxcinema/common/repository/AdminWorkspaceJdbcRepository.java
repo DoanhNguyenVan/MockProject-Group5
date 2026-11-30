@@ -202,7 +202,7 @@ public class AdminWorkspaceJdbcRepository {
 
     public List<Map<String, Object>> findAllStaff() {
         return jdbcTemplate.query(
-                "SELECT user_id, full_name, email, phone, cinema_id, role, account_status FROM users WHERE role IN ('STAFF', 'MANAGER', 'ADMIN') ORDER BY user_id ASC",
+                "SELECT user_id, full_name, email, phone, cinema_id, role, account_status FROM users WHERE role IN ('STAFF', 'MANAGER') ORDER BY user_id ASC",
                 (rs, rowNum) -> {
                     Map<String, Object> st = new LinkedHashMap<>();
                     st.put("id", String.valueOf(rs.getLong("user_id")));

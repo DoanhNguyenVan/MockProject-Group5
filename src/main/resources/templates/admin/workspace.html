@@ -169,9 +169,10 @@
               localStorage.setItem('box_cinema_theme', curr);
             ">◐</button>
 
-            <div class="admin-user-badge"
-                 th:with="admAvatar=${currentUser != null ? currentUser.avatarUrl : (session.currentUser != null ? session.currentUser.avatarUrl : null)},
-                          admName=${currentUser != null ? currentUser.fullName : (session.currentUser != null ? session.currentUser.fullName : 'Administrator')}">
+            <a href="/profile" th:href="@{/profile}" class="admin-user-badge text-decoration-none"
+               title="View &amp; edit my profile"
+               th:with="admAvatar=${currentUser != null ? currentUser.avatarUrl : (session.currentUser != null ? session.currentUser.avatarUrl : null)},
+                        admName=${currentUser != null ? currentUser.fullName : (session.currentUser != null ? session.currentUser.fullName : 'Administrator')}">
               <span class="admin-user-avatar">
                 <img th:if="${admAvatar != null and !#strings.isEmpty(admAvatar)}" th:src="${admAvatar}" alt="Avatar"
                      onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='';">
@@ -179,7 +180,7 @@
                       th:text="${admName != null and !#strings.isEmpty(admName) ? #strings.toUpperCase(#strings.substring(admName, 0, 1)) : 'A'}">A</span>
               </span>
               <span th:text="${admName}">Administrator</span>
-            </div>
+            </a>
 
             <form action="/logout" th:action="@{/logout}" method="post" class="m-0 p-0 d-inline">
               <button type="submit" class="admin-logout-btn">Sign Out</button>

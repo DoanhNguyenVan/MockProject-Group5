@@ -153,13 +153,14 @@
                   <td style="text-align: center;">
                     <div class="d-flex align-items-center justify-content-center gap-2">
                       <button type="button" class="admin-btn-action admin-btn-action-edit"
+                              th:if="${account.role != 'ADMIN' or account.userId == currentAdminId}"
                               th:attr="data-id=${account.userId},data-name=${account.fullName},data-email=${account.email},data-phone=${account.phone},data-role=${account.role},data-cinema=${account.cinemaId != null ? account.cinemaId : ''},data-self=${account.userId == currentAdminId}"
                               onclick="openEditAccountModal(this)">
-                        <span>Edit Role</span>
+                        <span th:text="${account.userId == currentAdminId ? 'Edit My Info' : 'Edit Role'}">Edit Role</span>
                       </button>
 
                       <form method="post" class="m-0 p-0 d-inline"
-                            th:if="${account.accountStatus == 'ACTIVE' and account.userId != currentAdminId}"
+                            th:if="${account.role != 'ADMIN' and account.accountStatus == 'ACTIVE' and account.userId != currentAdminId}"
                             th:action="@{/admin/accounts/{id}/lock(id=${account.userId})}"
                             onsubmit="return confirm('Lock this account? Active sessions will be terminated immediately.');">
                         <input type="hidden" th:if="${_csrf != null}" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
@@ -167,7 +168,7 @@
                       </form>
 
                       <form method="post" class="m-0 p-0 d-inline"
-                            th:if="${account.accountStatus == 'LOCKED'}"
+                            th:if="${account.role != 'ADMIN' and account.accountStatus == 'LOCKED'}"
                             th:action="@{/admin/accounts/{id}/unlock(id=${account.userId})}"
                             onsubmit="return confirm('Unlock this account and restore login access?');">
                         <input type="hidden" th:if="${_csrf != null}" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
@@ -177,6 +178,10 @@
                       <span class="badge bg-secondary-subtle text-secondary border"
                             style="font-size: 11px; padding: 5px 8px;"
                             th:if="${account.userId == currentAdminId}">Current Admin</span>
+
+                      <span class="badge bg-secondary-subtle text-secondary border"
+                            style="font-size: 11px; padding: 5px 8px;"
+                            th:if="${account.role == 'ADMIN' and account.userId != currentAdminId}">System Admin</span>
                     </div>
                   </td>
                 </tr>
@@ -236,7 +241,6 @@
           <select name="role" id="createAccountRole" class="admin-input" onchange="toggleCinemaField('createAccountRole', 'createAccountCinemaWrap')" required>
             <option value="STAFF">STAFF (Counter &amp; Check-in)</option>
             <option value="MANAGER">MANAGER (Cinema Manager)</option>
-            <option value="ADMIN">ADMIN (Full System Access)</option>
             <option value="CUSTOMER">CUSTOMER</option>
           </select>
         </label>
@@ -288,8 +292,8 @@
             <option value="CUSTOMER">CUSTOMER</option>
             <option value="STAFF">STAFF (Counter &amp; Check-in)</option>
             <option value="MANAGER">MANAGER (Cinema Manager)</option>
-            <option value="ADMIN">ADMIN (Full System Access)</option>
           </select>
+          <input type="text" id="editAccountAdminReadonly" class="admin-input d-none" value="ADMIN (Locked Role)" readonly style="opacity: 0.7; cursor: not-allowed;">
         </label>
         <label id="editAccountCinemaWrap">
           <span>Assigned Cinema Branch</span>
@@ -327,13 +331,36 @@
       const phone = btn.getAttribute('data-phone') || '';
       const role = btn.getAttribute('data-role') || 'CUSTOMER';
       const cinema = btn.getAttribute('data-cinema') || '';
+      const isSelf = btn.getAttribute('data-self') === 'true';
+      if (role === 'ADMIN' && !isSelf) return;
 
       const form = document.getElementById('editAccountForm');
       form.action = '/admin/accounts/' + id + '/update';
       document.getElementById('editAccountEmail').value = email;
       document.getElementById('editAccountName').value = name;
       document.getElementById('editAccountPhone').value = phone;
-      document.getElementById('editAccountRole').value = role;
+
+      const roleSelect = document.getElementById('editAccountRole');
+      const adminReadonly = document.getElementById('editAccountAdminReadonly');
+      let hiddenAdminOpt = roleSelect.querySelector('option[value="ADMIN"]');
+
+      if (role === 'ADMIN') {
+        if (!hiddenAdminOpt) {
+          hiddenAdminOpt = document.createElement('option');
+          hiddenAdminOpt.value = 'ADMIN';
+          hiddenAdminOpt.textContent = 'ADMIN';
+          roleSelect.appendChild(hiddenAdminOpt);
+        }
+        roleSelect.value = 'ADMIN';
+        roleSelect.classList.add('d-none');
+        if (adminReadonly) adminReadonly.classList.remove('d-none');
+      } else {
+        if (hiddenAdminOpt) hiddenAdminOpt.remove();
+        roleSelect.classList.remove('d-none');
+        if (adminReadonly) adminReadonly.classList.add('d-none');
+        roleSelect.value = role;
+      }
+
       document.getElementById('editAccountCinema').value = cinema;
       toggleCinemaField('editAccountRole', 'editAccountCinemaWrap');
       document.getElementById('editAccountModal').showModal();

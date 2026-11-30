@@ -37,7 +37,7 @@ public class BookingQrServiceImpl implements BookingQrService {
     private String storageDir;
 
     @Value("${app.qr.encryption-key:${payos.collection.checksum-key:${payos.checksum-key:BOX_CINEMA_DEFAULT_SECURE_PAYOS_KEY_2026_@!#}}}")
-    private String checksumKey;
+    private String checksumKey = "BOX_CINEMA_DEFAULT_SECURE_PAYOS_KEY_2026_@!#";
 
     public BookingQrServiceImpl(
             BookingQrRepository bookingQrRepository,
