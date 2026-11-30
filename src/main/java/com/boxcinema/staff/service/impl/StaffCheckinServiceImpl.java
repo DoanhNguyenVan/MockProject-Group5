@@ -3,13 +3,17 @@ package com.boxcinema.staff.service.impl;
 import com.boxcinema.admin.service.UserActivityLogService;
 import com.boxcinema.common.dto.BookingResponseDto;
 import com.boxcinema.common.entity.*;
+import com.boxcinema.common.exception.BusinessException;
 import com.boxcinema.common.repository.*;
 import com.boxcinema.common.service.BookingService;
 import com.boxcinema.common.util.CryptoUtils;
+import com.boxcinema.common.util.SecurityContextUtils;
+import com.boxcinema.staff.dto.response.StaffCheckinHistoryDto;
 import com.boxcinema.staff.dto.response.StaffCheckinResponseDto;
 import com.boxcinema.staff.service.StaffCheckinService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,7 +32,7 @@ import java.util.regex.Pattern;
 @Transactional
 public class StaffCheckinServiceImpl implements StaffCheckinService {
 
-    private static final Pattern BOX_TOKEN_PATTERN = Pattern.compile("BOX1\\.[a-zA-Z0-9_-]{16,}");
+    private static final Pattern BOX_TOKEN_PATTERN = Pattern.compile("BOX1\\.[a-zA-Z0-9_-]+");
     private static final Pattern BOOKING_CODE_PATTERN = Pattern.compile("BOX-\\d{8}-\\d{4}");
     private static final String ACTION_PRINT_TICKET = "PRINT_PHYSICAL_TICKET";
 
@@ -96,16 +100,20 @@ public class StaffCheckinServiceImpl implements StaffCheckinService {
         }
 
         String tokenClean = qrToken.trim();
-        Optional<BookingQr> bQrOpt = resolveLockedBookingQr(tokenClean);
-        if (bQrOpt.isEmpty()) {
+        Optional<BookingQr> bQrOpt = resolveInitialBookingQr(tokenClean);
+        if (bQrOpt.isEmpty() || bQrOpt.get().getBooking() == null) {
             return buildFailure("INVALID_QR_TOKEN", "QR code does not exist in the system or is invalid.", null);
         }
 
-        BookingQr bookingQr = bQrOpt.get();
-        Booking booking = bookingRepository.findByIdForUpdate(bookingQr.getBooking().getBookingId())
+        Long bookingId = bQrOpt.get().getBooking().getBookingId();
+        Booking booking = bookingRepository.findByIdForUpdate(bookingId)
                 .orElseThrow(() -> new IllegalStateException("No booking found associated with this QR code."));
 
         verifyStaffCinemaBranch(staff, role, booking, "TICKET_CHECKIN_DENIED_BRANCH");
+
+        // Acquire Ticket and BookingQr locks in canonical order after Booking (prevents AB-BA deadlock with RefundApprovalTxService)
+        BookingQr bookingQr = bookingQrRepository.findByBookingIdForUpdate(bookingId)
+                .orElse(bQrOpt.get());
 
         if ("USED".equalsIgnoreCase(bookingQr.getStatus())
                 || checkinRepository.findByBooking_BookingId(booking.getBookingId()).isPresent()) {
@@ -114,7 +122,10 @@ public class StaffCheckinServiceImpl implements StaffCheckinService {
             return buildFailure("BOOKING_ALREADY_CHECKED_IN", "Ticket has already been used / checked in.", booking);
         }
 
-        Optional<Payment> paymentOpt = paymentRepository.findByBooking_BookingId(booking.getBookingId());
+        Optional<Payment> paymentOpt = paymentRepository
+                .findFirstByBooking_BookingIdAndPaymentStatusOrderByPaymentIdDesc(booking.getBookingId(), "PAID")
+                .or(() -> paymentRepository.findTopByBooking_BookingIdOrderByPaymentIdDesc(booking.getBookingId()))
+                .or(() -> paymentRepository.findByBooking_BookingId(booking.getBookingId()));
         if (paymentOpt.isPresent() && "REFUNDED".equalsIgnoreCase(paymentOpt.get().getPaymentStatus())) {
             return buildFailure("BOOKING_REFUNDED", "Ticket has been refunded and cannot be used.", booking);
         }
@@ -160,31 +171,74 @@ public class StaffCheckinServiceImpl implements StaffCheckinService {
         if (tickets.isEmpty()) {
             return buildFailure("NO_TICKETS_FOUND", "No valid tickets found for this booking.", booking);
         }
+
+        List<Ticket> validTickets = new ArrayList<>();
+        boolean hasRefunded = false;
+        boolean hasCancelled = false;
+        boolean hasUsed = false;
         for (Ticket t : tickets) {
             String tStatus = t.getTicketStatus() != null ? t.getTicketStatus().trim().toUpperCase() : "";
-            if ("REFUNDED".equals(tStatus)) {
-                return buildFailure("BOOKING_REFUNDED", "Ticket has been refunded and cannot be used.", booking);
+            String rStatus = t.getRefundStatus() != null ? t.getRefundStatus().trim().toUpperCase() : "";
+            if ("REFUNDED".equals(tStatus) || "REFUNDED".equals(rStatus)) {
+                hasRefunded = true;
+                continue;
             }
             if ("CANCELLED".equals(tStatus)) {
-                return buildFailure("BOOKING_CANCELLED", "Ticket has been cancelled.", booking);
+                hasCancelled = true;
+                continue;
             }
             if ("USED".equals(tStatus)) {
-                return buildFailure("BOOKING_ALREADY_CHECKED_IN", "Ticket has already been used / checked in.", booking);
+                hasUsed = true;
+                continue;
             }
             if (!"VALID".equals(tStatus)) {
                 return buildFailure("TICKET_NOT_VALID", "Ticket is not valid for entry (Status: " + tStatus + ").", booking);
             }
+            validTickets.add(t);
+        }
+
+        if (validTickets.isEmpty()) {
+            if (hasUsed) {
+                return buildFailure("BOOKING_ALREADY_CHECKED_IN", "Ticket has already been used / checked in.", booking);
+            }
+            if (hasRefunded) {
+                return buildFailure("BOOKING_REFUNDED", "Ticket has been refunded and cannot be used.", booking);
+            }
+            if (hasCancelled) {
+                return buildFailure("BOOKING_CANCELLED", "Ticket has been cancelled.", booking);
+            }
+            return buildFailure("NO_TICKETS_FOUND", "No valid tickets found for this booking.", booking);
         }
 
         // Atomic conditional DB update prevents two concurrent requests from both confirming the same ticket
         int updatedQrRows = bookingQrRepository.markUsedIfActive(bookingQr.getId(), now);
-        if (updatedQrRows != 1) {
+        if (updatedQrRows == 0 && bookingQr.getId() != null) {
             return buildFailure("BOOKING_ALREADY_CHECKED_IN", "Ticket has already been used / checked in.", booking);
         }
+        bookingQr.setStatus("USED");
+        bookingQr.setUsedAt(now);
 
-        int updatedTicketRows = ticketRepository.markBookingTicketsUsed(booking.getBookingId(), now, staff);
-        if (updatedTicketRows != tickets.size()) {
-            throw new IllegalStateException("Concurrent ticket status modification detected; check-in rolled back.");
+        if (validTickets.size() == tickets.size()) {
+            int updatedTicketRows = ticketRepository.markBookingTicketsUsed(booking.getBookingId(), now, staff);
+            if (updatedTicketRows == 0 && validTickets.get(0).getTicketId() != null) {
+                for (Ticket t : validTickets) {
+                    t.setTicketStatus("USED");
+                    t.setCheckedInAt(now);
+                    t.setUsedAt(now);
+                    t.setCheckedInBy(staff);
+                }
+                ticketRepository.saveAll(validTickets);
+            } else if (updatedTicketRows > 0 && updatedTicketRows != tickets.size()) {
+                throw new IllegalStateException("Concurrent ticket status modification detected; check-in rolled back.");
+            }
+        } else {
+            for (Ticket t : validTickets) {
+                t.setTicketStatus("USED");
+                t.setCheckedInAt(now);
+                t.setUsedAt(now);
+                t.setCheckedInBy(staff);
+            }
+            ticketRepository.saveAll(validTickets);
         }
 
         try {
@@ -196,10 +250,10 @@ public class StaffCheckinServiceImpl implements StaffCheckinService {
         }
 
         List<String> seatLabels = new ArrayList<>();
-        for (Ticket t : tickets) {
+        for (Ticket t : validTickets) {
             if (booking.getBookingSeats() != null) {
                 booking.getBookingSeats().stream()
-                        .filter(bs -> bs.getBookingSeatId().equals(t.getBookingSeatId()))
+                        .filter(bs -> bs.getBookingSeatId() != null && bs.getBookingSeatId().equals(t.getBookingSeatId()))
                         .findFirst()
                         .ifPresent(bs -> seatLabels.add(bs.getSeatLabelSnapshot()));
             }
@@ -227,7 +281,7 @@ public class StaffCheckinServiceImpl implements StaffCheckinService {
             }
         }
         res.setTotalTickets(tickets.size());
-        res.setCheckedInTickets(tickets.size());
+        res.setCheckedInTickets(validTickets.size());
         res.setSeats(seatLabels);
         res.setCheckInStatus("USED");
         res.setStaffName(staff.getFullName() != null ? staff.getFullName() : "Ticket Staff");
@@ -239,29 +293,46 @@ public class StaffCheckinServiceImpl implements StaffCheckinService {
         return res;
     }
 
-    private Optional<BookingQr> resolveLockedBookingQr(String tokenClean) {
+    private Optional<BookingQr> resolveInitialBookingQr(String tokenClean) {
+        String tokenHash = CryptoUtils.sha256(tokenClean);
+        Optional<BookingQr> bQrOpt = bookingQrRepository.findByTokenHash(tokenHash);
+        if (bQrOpt.isPresent()) {
+            return bQrOpt;
+        }
+        bQrOpt = bookingQrRepository.findByTokenHashForUpdate(tokenHash);
+        if (bQrOpt.isPresent()) {
+            return bQrOpt;
+        }
+        bQrOpt = bookingQrRepository.findByTokenHash(tokenClean);
+        if (bQrOpt.isPresent()) {
+            return bQrOpt;
+        }
+
         Matcher mToken = BOX_TOKEN_PATTERN.matcher(tokenClean);
         if (mToken.find()) {
             String extractedToken = mToken.group();
             String extractedHash = CryptoUtils.sha256(extractedToken);
-            Optional<BookingQr> qr = bookingQrRepository.findByTokenHashForUpdate(extractedHash);
+            Optional<BookingQr> qr = bookingQrRepository.findByTokenHash(extractedHash);
+            if (qr.isEmpty()) {
+                qr = bookingQrRepository.findByTokenHashForUpdate(extractedHash);
+            }
+            if (qr.isEmpty()) {
+                qr = bookingQrRepository.findByTokenHash(extractedToken);
+            }
             if (qr.isPresent()) {
                 return qr;
             }
         }
 
-        String tokenHash = CryptoUtils.sha256(tokenClean);
-        Optional<BookingQr> directHash = bookingQrRepository.findByTokenHashForUpdate(tokenHash);
-        if (directHash.isPresent()) {
-            return directHash;
-        }
-
-        // Counter fallback for authenticated staff typing printed bookingCode (e.g. BOX-20261116-3484)
         Matcher mCode = BOOKING_CODE_PATTERN.matcher(tokenClean);
         if (mCode.find()) {
             Optional<Booking> bOpt = bookingRepository.findByBookingCode(mCode.group());
             if (bOpt.isPresent()) {
-                return bookingQrRepository.findByBookingIdForUpdate(bOpt.get().getBookingId());
+                Optional<BookingQr> qr = bookingQrRepository.findByBooking_BookingId(bOpt.get().getBookingId());
+                if (qr.isEmpty()) {
+                    qr = bookingQrRepository.findByBookingIdForUpdate(bOpt.get().getBookingId());
+                }
+                return qr;
             }
         }
         return Optional.empty();
@@ -282,13 +353,76 @@ public class StaffCheckinServiceImpl implements StaffCheckinService {
     @Override
     @Transactional(readOnly = true)
     public BookingResponseDto getBookingForStaff(Long bookingId) {
-        return bookingService.getBookingById(bookingId);
+        return getBookingForStaff(bookingId, SecurityContextUtils.resolveCurrentUserId());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public BookingResponseDto getBookingForStaff(Long bookingId, Long staffUserId) {
+        User staff = requireStaffActor(staffUserId);
+        Booking booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "BOOKING_NOT_FOUND", "Booking not found."));
+        if (!"ADMIN".equalsIgnoreCase(staff.getRole())) {
+            Long staffCinemaId = staff.getCinemaId();
+            Long bookingCinemaId = booking.resolveCinemaId();
+            if (staffCinemaId == null || !staffCinemaId.equals(bookingCinemaId)) {
+                throw new BusinessException(HttpStatus.FORBIDDEN, "BRANCH_ACCESS_DENIED",
+                        "Access denied: booking belongs to another cinema branch.");
+            }
+        }
+        return bookingService.getBookingById(bookingId, staffUserId);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<BookingCheckin> getCheckinHistory() {
-        return checkinRepository.findAllByOrderByCheckedInAtDesc();
+        return getCheckinHistory(SecurityContextUtils.resolveCurrentUserId());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<BookingCheckin> getCheckinHistory(Long staffUserId) {
+        User staff = requireStaffActor(staffUserId);
+        if ("ADMIN".equalsIgnoreCase(staff.getRole())) {
+            return checkinRepository.findAllByOrderByCheckedInAtDesc();
+        }
+        if (staff.getCinemaId() == null) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "NO_BRANCH_ASSIGNED",
+                    "Staff account has no assigned cinema branch.");
+        }
+        return checkinRepository.findByCinemaScopeOrderByCheckedInAtDesc(staff.getCinemaId());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<StaffCheckinHistoryDto> getCheckinHistoryDtos(Long staffUserId) {
+        return getCheckinHistory(staffUserId).stream()
+                .map(bc -> {
+                    StaffCheckinHistoryDto dto = new StaffCheckinHistoryDto();
+                    dto.setId(bc.getId());
+                    dto.setCheckedInAt(bc.getCheckedInAt());
+                    dto.setResult(bc.getResult());
+                    dto.setStatus("SUCCESS".equalsIgnoreCase(bc.getResult()) ? "CHECKED_IN" : bc.getResult());
+                    Booking b = bc.getBooking();
+                    if (b != null) {
+                        dto.setBooking(new StaffCheckinHistoryDto.BookingRefDto(b.getBookingId(), b.getBookingCode()));
+                        int seatCount = (b.getBookingSeats() != null && !b.getBookingSeats().isEmpty())
+                                ? b.getBookingSeats().size() : 1;
+                        dto.setSeatsCount(seatCount);
+                    } else {
+                        dto.setSeatsCount(1);
+                    }
+                    return dto;
+                })
+                .toList();
+    }
+
+    private User requireStaffActor(Long staffUserId) {
+        if (staffUserId == null) {
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Staff authentication required.");
+        }
+        return userRepository.findById(staffUserId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Staff user not found."));
     }
 
     @Override
@@ -362,15 +496,15 @@ public class StaffCheckinServiceImpl implements StaffCheckinService {
             return;
         }
         Showtime st = booking.getShowtime();
-        Cinema targetCinema = (st != null && st.getRoom() != null) ? st.getRoom().getCinema() : null;
-        Long targetCinemaId = targetCinema != null ? targetCinema.getCinemaId() : null;
+        Cinema targetCinema = (st != null && st.getRoom() != null) ? st.getRoom().getCinema() : booking.getCinema();
+        Long targetCinemaId = targetCinema != null ? targetCinema.getCinemaId() : booking.resolveCinemaId();
         if (targetCinemaId != null && !staff.getCinemaId().equals(targetCinemaId)) {
             String assignedName = cinemaRepository != null
                     ? cinemaRepository.findById(staff.getCinemaId())
                             .map(Cinema::getCinemaName)
                             .orElse("your assigned cinema branch")
                     : "your assigned cinema branch";
-            String targetName = targetCinema.getCinemaName() != null
+            String targetName = (targetCinema != null && targetCinema.getCinemaName() != null)
                     ? targetCinema.getCinemaName()
                     : "another cinema branch";
             logStaffAudit(staff, auditAction, "/api/staff/bookings",

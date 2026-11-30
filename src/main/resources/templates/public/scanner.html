@@ -154,40 +154,66 @@
       function handleResolvedQr(decodedText) {
         if (!decodedText) return;
         const text = decodedText.trim();
-        statusBox.classList.remove('d-none', 'alert-danger');
-        statusBox.classList.add('alert-success');
-        statusBox.textContent = 'QR recognized! Opening ticket details...';
+
+        const showReject = (msg) => {
+          statusBox.classList.remove('d-none', 'alert-success', 'alert-warning');
+          statusBox.classList.add('alert-danger');
+          statusBox.textContent = msg;
+        };
 
         // Case 1: Full URL (e.g. https://box-cinema.onrender.com/t/BOX1.xyz or http://localhost:8080/t/BOX1.xyz)
-        if (text.startsWith('http://') || text.startsWith('https://')) {
+        if (/^https?:\/\//i.test(text)) {
           try {
             const parsed = new URL(text);
-            const match = parsed.pathname.match(/\/t\/(BOX1\.[a-zA-Z0-9_-]+)/);
+            const match = parsed.pathname.match(/\/t\/(BOX1\.[a-zA-Z0-9._-]+)/);
             if (match && match[1]) {
+              statusBox.classList.remove('d-none', 'alert-danger', 'alert-warning');
+              statusBox.classList.add('alert-success');
+              statusBox.textContent = 'QR recognized! Opening ticket details...';
               window.location.href = '/t/' + encodeURIComponent(match[1]);
               return;
             }
             if (parsed.origin === window.location.origin && parsed.pathname.startsWith('/t/')) {
-              window.location.href = parsed.pathname;
-              return;
+              const tokenPart = parsed.pathname.slice(3);
+              if (tokenPart && /^[A-Za-z0-9._-]+$/.test(tokenPart)) {
+                statusBox.classList.remove('d-none', 'alert-danger', 'alert-warning');
+                statusBox.classList.add('alert-success');
+                statusBox.textContent = 'QR recognized! Opening ticket details...';
+                window.location.href = '/t/' + encodeURIComponent(tokenPart);
+                return;
+              }
             }
-          } catch (e) {
+          } catch (_) {
             // Fall through to invalid handling below
           }
-          statusBox.classList.remove('d-none', 'alert-success');
-          statusBox.classList.add('alert-danger');
-          statusBox.textContent = 'Invalid BOX Cinema ticket QR code.';
+          showReject('Invalid BOX Cinema ticket QR code.');
           return;
         }
 
-        // Case 2: Token path or raw token
+        // Case 2: Relative /t/<token> path
         if (text.startsWith('/t/')) {
-          window.location.href = text;
+          const tokenPart = text.slice(3).split(/[?#]/)[0];
+          if (!tokenPart || !/^[A-Za-z0-9._-]+$/.test(tokenPart)) {
+            showReject('Invalid ticket token format.');
+            return;
+          }
+          statusBox.classList.remove('d-none', 'alert-danger', 'alert-warning');
+          statusBox.classList.add('alert-success');
+          statusBox.textContent = 'QR recognized! Opening ticket details...';
+          window.location.href = '/t/' + encodeURIComponent(tokenPart);
           return;
         }
 
-        // Case 3: Raw token string (BOX1.xyz) or code
-        window.location.href = '/t/' + encodeURIComponent(text);
+        // Case 3: Raw BOX1.<token> or BOX1.<payload>.<sig> token
+        if (/^BOX1\.[A-Za-z0-9._-]{8,}$/.test(text)) {
+          statusBox.classList.remove('d-none', 'alert-danger', 'alert-warning');
+          statusBox.classList.add('alert-success');
+          statusBox.textContent = 'QR recognized! Opening ticket details...';
+          window.location.href = '/t/' + encodeURIComponent(text);
+          return;
+        }
+
+        showReject('Unrecognized QR code. Please scan a valid BOX1 e-ticket QR.');
       }
 
       manualBtn.addEventListener('click', function() {

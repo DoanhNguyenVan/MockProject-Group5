@@ -4,6 +4,7 @@ import com.boxcinema.common.dto.BookingResponseDto;
 import com.boxcinema.common.entity.BookingCheckin;
 import com.boxcinema.common.util.SecurityContextUtils;
 import com.boxcinema.staff.dto.request.StaffCheckinRequestDto;
+import com.boxcinema.staff.dto.response.StaffCheckinHistoryDto;
 import com.boxcinema.staff.dto.response.StaffCheckinResponseDto;
 import com.boxcinema.staff.service.StaffCheckinService;
 import org.springframework.http.HttpStatus;
@@ -74,7 +75,8 @@ public class StaffCheckinApiController {
 
     @GetMapping("/bookings/{id}")
     public ResponseEntity<BookingResponseDto> getBookingDetails(@PathVariable Long id) {
-        return ResponseEntity.ok(staffCheckinService.getBookingForStaff(id));
+        Long staffUserId = SecurityContextUtils.resolveCurrentUserId();
+        return ResponseEntity.ok(staffCheckinService.getBookingForStaff(id, staffUserId));
     }
 
     @GetMapping("/check-ins")

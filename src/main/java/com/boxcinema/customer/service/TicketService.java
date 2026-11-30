@@ -9,6 +9,7 @@ import java.util.Set;
 public interface TicketService {
     BookingTicketViewDto getTicketView(Long bookingId, Long currentUserId);
     BookingTicketViewDto getTicketView(Long bookingId, Long currentUserId, Set<Long> guestSessionBookingIds);
+    BookingTicketViewDto getTicketViewForOutbox(Long bookingId);
     byte[] getBookingQrImage(Long bookingId, Long currentUserId);
     byte[] getBookingQrImage(Long bookingId, Long currentUserId, Set<Long> guestSessionBookingIds);
     void resendEmail(Long bookingId, Long currentUserId);

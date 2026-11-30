@@ -361,6 +361,7 @@
             <a href="/staff/pos" th:href="@{/staff/pos}" th:if="${navUser != null and (navUser.role == 'MANAGER' or navUser.role == 'ADMIN')}" th:classappend="${activePage == 'staff-pos' ? 'active' : ''}">Counter POS</a>
             <a href="/scan" th:href="@{/scan}" th:if="${navUser != null and (navUser.role == 'MANAGER' or navUser.role == 'ADMIN')}" th:classappend="${activePage == 'staff-scan' ? 'active' : ''}">QR Scanner</a>
             <a href="/staff/food" th:href="@{/staff/food}" th:if="${navUser != null and (navUser.role == 'MANAGER' or navUser.role == 'ADMIN')}" th:classappend="${activePage == 'staff-food' ? 'active' : ''}">Concessions</a>
+            <a href="/staff/incidents" th:href="@{/staff/incidents}" th:if="${navUser != null and (navUser.role == 'MANAGER' or navUser.role == 'ADMIN')}" th:classappend="${activePage == 'staff-incidents' ? 'active' : ''}">Incidents</a>
           </div>
 
           <!-- Dedicated Staff-Only Links (Hide customer pages, show only Staff operations) -->
@@ -375,6 +376,8 @@
                th:classappend="${activePage == 'staff-scan' ? 'active' : ''}">QR Scanner</a>
             <a href="/staff/food" th:href="@{/staff/food}"
                th:classappend="${activePage == 'staff-food' ? 'active' : ''}">Kitchen KDS</a>
+            <a href="/staff/incidents" th:href="@{/staff/incidents}"
+               th:classappend="${activePage == 'staff-incidents' ? 'active' : ''}">Incidents</a>
           </div>
 
           <!-- Mobile Only: Account Links & Theme Toggle inside dropdown menu -->
@@ -417,7 +420,7 @@
                     </svg>
                     <span>Booking History</span>
                   </a>
-                  <a href="javascript:void(0)" th:if="${!isStaffOnly}" onclick="alert('My Vouchers feature is coming soon.');" class="nav-account-dropdown-item">
+                  <a href="javascript:void(0)" th:if="${!isStaffOnly}" data-my-vouchers-trigger="true" class="nav-account-dropdown-item">
                     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
                       <circle cx="9" cy="9" r="1"></circle>
@@ -567,7 +570,7 @@
 
                   <!-- 3. My Vouchers -->
                   <li th:if="${!isStaffOnly}">
-                    <a class="nav-account-dropdown-item" href="javascript:void(0)" onclick="alert('My Vouchers feature is coming soon.');">
+                    <a class="nav-account-dropdown-item" href="javascript:void(0)" data-my-vouchers-trigger="true">
                       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
                         <circle cx="9" cy="9" r="1"></circle>

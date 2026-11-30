@@ -6,100 +6,370 @@ import com.boxcinema.common.repository.EmailOutboxRepository;
 import com.boxcinema.common.service.BookingQrService;
 import com.boxcinema.common.service.EmailService;
 import com.boxcinema.customer.service.TicketService;
+import jakarta.mail.internet.MimeMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.nio.charset.StandardCharsets;
 import java.text.NumberFormat;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Supplier;
 
 @Service
 public class EmailOutboxWorkerService {
 
     private static final Logger log = LoggerFactory.getLogger(EmailOutboxWorkerService.class);
+    private static final int CLAIM_BATCH_SIZE = 50;
+    private static final int MAX_RETRIES = 3;
+    private static final long DEFAULT_LEASE_TIMEOUT_SECONDS = 300L;
+    private static final String PROCESSING_LEASE_PREFIX = "PROCESSING_LEASE:";
 
     private final EmailOutboxRepository emailOutboxRepository;
     private final TicketService ticketService;
     private final BookingQrService bookingQrService;
     private final EmailService emailService;
+    private final JavaMailSender mailSender;
+    private final TransactionTemplate txTemplate;
+    private final TransactionTemplate readOnlyTxTemplate;
+    private volatile long leaseTimeoutSeconds = DEFAULT_LEASE_TIMEOUT_SECONDS;
 
-    @Autowired
+    @Value("${spring.mail.username:}")
+    private String fromEmail = "";
+
+    @Value("${app.mail.from-name:BOX Cinema}")
+    private String fromName = "BOX Cinema";
+
     public EmailOutboxWorkerService(
             EmailOutboxRepository emailOutboxRepository,
             TicketService ticketService,
             BookingQrService bookingQrService,
             EmailService emailService
     ) {
+        this(emailOutboxRepository, ticketService, bookingQrService, emailService, null, null);
+    }
+
+    public EmailOutboxWorkerService(
+            EmailOutboxRepository emailOutboxRepository,
+            TicketService ticketService,
+            BookingQrService bookingQrService,
+            JavaMailSender mailSender,
+            PlatformTransactionManager transactionManager
+    ) {
+        this(emailOutboxRepository, ticketService, bookingQrService, null, mailSender, transactionManager);
+    }
+
+    @Autowired
+    public EmailOutboxWorkerService(
+            EmailOutboxRepository emailOutboxRepository,
+            TicketService ticketService,
+            BookingQrService bookingQrService,
+            @Autowired(required = false) EmailService emailService,
+            @Autowired(required = false) JavaMailSender mailSender,
+            @Autowired(required = false) PlatformTransactionManager transactionManager
+    ) {
         this.emailOutboxRepository = emailOutboxRepository;
         this.ticketService = ticketService;
         this.bookingQrService = bookingQrService;
         this.emailService = emailService;
+        this.mailSender = mailSender;
+        if (transactionManager != null) {
+            TransactionTemplate writeTpl = new TransactionTemplate(transactionManager);
+            writeTpl.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            this.txTemplate = writeTpl;
+
+            TransactionTemplate readTpl = new TransactionTemplate(transactionManager);
+            readTpl.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            readTpl.setReadOnly(true);
+            this.readOnlyTxTemplate = readTpl;
+        } else {
+            this.txTemplate = null;
+            this.readOnlyTxTemplate = null;
+        }
+    }
+
+    public void setLeaseTimeoutSecondsForTesting(long seconds) {
+        this.leaseTimeoutSeconds = Math.max(0L, seconds);
     }
 
     @Scheduled(fixedDelay = 5000)
-    @Transactional
     public void processOutbox() {
-        List<EmailOutbox> pendingList = emailOutboxRepository.findByStatusOrderByCreatedAtAsc("PENDING");
-        for (EmailOutbox outbox : pendingList) {
-            processItem(outbox);
+        if (txTemplate == null && emailService != null && mailSender == null) {
+            processOutboxLegacy();
+            return;
         }
-
-        // Also retry failed ones under max retries
-        List<EmailOutbox> retryingList = emailOutboxRepository.findByStatusAndRetryCountLessThan("RETRYING", 3);
-        for (EmailOutbox outbox : retryingList) {
-            processItem(outbox);
+        runInTx(txTemplate, this::recoverStaleProcessingLeasesTx);
+        for (int batch = 0; batch < 20; batch++) {
+            List<Long> claimedIds = runInTx(txTemplate, this::claimNextBatchTx);
+            if (claimedIds == null || claimedIds.isEmpty()) {
+                return;
+            }
+            boolean hadFailure = false;
+            for (Long id : claimedIds) {
+                if (!processClaimedItem(id)) {
+                    hadFailure = true;
+                }
+            }
+            if (hadFailure || claimedIds.size() < CLAIM_BATCH_SIZE) {
+                return;
+            }
         }
     }
 
-    private void processItem(EmailOutbox outbox) {
-        try {
-            Long bookingId = outbox.getBooking().getBookingId();
-            Long ownerId = outbox.getBooking() != null && outbox.getBooking().getUser() != null
-                    ? outbox.getBooking().getUser().getUserId()
-                    : null;
-            BookingTicketViewDto ticketView = ticketService.getTicketView(bookingId, ownerId);
-            byte[] qrPng = bookingQrService.getBookingQrPngBytes(bookingId);
-            String ticketUrl = bookingQrService.getBookingTicketUrl(bookingId);
+    private void processOutboxLegacy() {
+        List<EmailOutbox> pending = emailOutboxRepository.findByStatusOrderByCreatedAtAsc("PENDING");
+        List<EmailOutbox> retrying = emailOutboxRepository.findByStatusAndRetryCountLessThan("RETRYING", MAX_RETRIES);
+        List<EmailOutbox> toProcess = new ArrayList<>();
+        if (pending != null) {
+            toProcess.addAll(pending);
+        }
+        if (retrying != null) {
+            toProcess.addAll(retrying);
+        }
+        for (EmailOutbox outbox : toProcess) {
+            try {
+                Long bookingId = outbox.getBooking() != null ? outbox.getBooking().getBookingId() : null;
+                Long ownerId = (outbox.getBooking() != null && outbox.getBooking().getUser() != null)
+                        ? outbox.getBooking().getUser().getUserId()
+                        : null;
+                BookingTicketViewDto ticketView = ticketService.getTicketViewForOutbox(bookingId);
+                if (ticketView == null && bookingId != null) {
+                    ticketView = ticketService.getTicketView(bookingId, ownerId);
+                }
+                byte[] qrPng = bookingQrService.getBookingQrPngBytes(bookingId);
+                String ticketUrl = bookingQrService.getBookingTicketUrl(bookingId);
+                String subject = "BOX Cinema - Booking Confirmation #" + (ticketView != null ? ticketView.getBookingCode() : "");
+                String html = ticketView != null ? buildEmailHtml(ticketView, ticketUrl) : "";
 
-            String subject = "BOX Cinema - Booking Confirmation #" + ticketView.getBookingCode();
-            String html = buildEmailHtml(ticketView, ticketUrl);
+                if (!emailService.isMailTransportConfigured()) {
+                    log.warn("No email transport configured. Simulating email dispatch to {}", outbox.getRecipientEmail());
+                    outbox.setStatus("SENT");
+                    outbox.setSentAt(LocalDateTime.now());
+                    outbox.setLastError(null);
+                    emailOutboxRepository.save(outbox);
+                    continue;
+                }
 
-            if (!emailService.isMailTransportConfigured()) {
-                log.warn("No email transport (Mailjet, Resend, or SMTP) configured. Simulating email dispatch to {}", outbox.getRecipientEmail());
+                boolean sent = emailService.sendTicketConfirmationEmail(outbox.getRecipientEmail(), subject, html, qrPng);
+                if (!sent) {
+                    throw new IllegalStateException("Email transport failed to dispatch ticket confirmation email.");
+                }
                 outbox.setStatus("SENT");
                 outbox.setSentAt(LocalDateTime.now());
+                outbox.setLastError(null);
                 emailOutboxRepository.save(outbox);
-                return;
+            } catch (Exception ex) {
+                int retries = outbox.getRetryCount() + 1;
+                outbox.setRetryCount(retries);
+                outbox.setStatus(retries >= MAX_RETRIES ? "FAILED" : "RETRYING");
+                outbox.setLastError(ex.getMessage());
+                emailOutboxRepository.save(outbox);
+            }
+        }
+    }
+
+    private <T> T runInTx(TransactionTemplate tpl, Supplier<T> action) {
+        if (tpl == null) {
+            return action.get();
+        }
+        int maxAttempts = 3;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                return tpl.execute(status -> action.get());
+            } catch (org.springframework.dao.CannotAcquireLockException | org.springframework.dao.DeadlockLoserDataAccessException ex) {
+                if (attempt == maxAttempts) {
+                    throw ex;
+                }
+                log.debug("Transient DB lock contention in EmailOutboxWorkerService (attempt {}/{}), retrying...", attempt, maxAttempts);
+                try {
+                    Thread.sleep(15L * attempt);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw ex;
+                }
+            }
+        }
+        return null;
+    }
+
+    private int recoverStaleProcessingLeasesTx() {
+        List<Long> processingIds = emailOutboxRepository.findProcessingIdsForUpdateSkipLocked(CLAIM_BATCH_SIZE);
+        if (processingIds.isEmpty()) {
+            return 0;
+        }
+        LocalDateTime cutoff = LocalDateTime.now().minusSeconds(Math.max(0L, leaseTimeoutSeconds));
+        List<EmailOutbox> rows = emailOutboxRepository.findAllById(processingIds);
+        List<EmailOutbox> recovered = new ArrayList<>();
+        for (EmailOutbox row : rows) {
+            if (!"PROCESSING".equalsIgnoreCase(row.getStatus())) {
+                continue;
+            }
+            if (isLeaseStale(row, cutoff)) {
+                int nextRetries = row.getRetryCount() + 1;
+                row.setRetryCount(nextRetries);
+                row.setStatus(nextRetries >= MAX_RETRIES ? "FAILED" : "RETRYING");
+                row.setLastError("Recovered stale PROCESSING lease");
+                recovered.add(row);
+            }
+        }
+        if (!recovered.isEmpty()) {
+            emailOutboxRepository.saveAllAndFlush(recovered);
+            log.warn("Recovered {} stale PROCESSING email outbox lease(s).", recovered.size());
+        }
+        return recovered.size();
+    }
+
+    private boolean isLeaseStale(EmailOutbox row, LocalDateTime cutoff) {
+        String lastError = row.getLastError();
+        if (lastError != null && lastError.startsWith(PROCESSING_LEASE_PREFIX)) {
+            String rawTs = lastError.substring(PROCESSING_LEASE_PREFIX.length()).trim();
+            try {
+                LocalDateTime leaseAt = LocalDateTime.parse(rawTs, DateTimeFormatter.ISO_LOCAL_DATE_TIME);
+                return !leaseAt.isAfter(cutoff);
+            } catch (Exception ignored) {
+                return true;
+            }
+        }
+        return row.getCreatedAt() == null || !row.getCreatedAt().isAfter(cutoff);
+    }
+
+    private List<Long> claimNextBatchTx() {
+        List<Long> ids = emailOutboxRepository.findClaimableIdsForUpdateSkipLocked(MAX_RETRIES, CLAIM_BATCH_SIZE);
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        String leaseMarker = PROCESSING_LEASE_PREFIX + LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
+        List<EmailOutbox> rows = emailOutboxRepository.findAllById(ids);
+        for (EmailOutbox row : rows) {
+            row.setStatus("PROCESSING");
+            row.setLastError(leaseMarker);
+        }
+        emailOutboxRepository.saveAllAndFlush(rows);
+        return rows.stream().map(EmailOutbox::getId).toList();
+    }
+
+    private record DispatchPayload(
+            Long id,
+            String recipientEmail,
+            String emailType,
+            String subject,
+            String html,
+            byte[] inlineQrPng,
+            Long bookingId
+    ) {}
+
+    private boolean processClaimedItem(Long outboxId) {
+        try {
+            DispatchPayload payload = runInTx(readOnlyTxTemplate, () -> prepareDispatchPayload(outboxId));
+            if (payload == null) {
+                return true;
             }
 
-            boolean sent = emailService.sendTicketConfirmationEmail(outbox.getRecipientEmail(), subject, html, qrPng);
-            if (!sent) {
-                throw new IllegalStateException("Email transport failed to dispatch ticket confirmation email.");
+            if (mailSender != null) {
+                MimeMessage message = mailSender.createMimeMessage();
+                MimeMessageHelper helper = new MimeMessageHelper(message, true, StandardCharsets.UTF_8.name());
+                String safeFromEmail = (fromEmail == null || fromEmail.isBlank()) ? "no-reply@boxcinema.vn" : fromEmail;
+                String safeFromName = (fromName == null || fromName.isBlank()) ? "BOX Cinema" : fromName;
+                helper.setFrom(safeFromEmail, safeFromName);
+                helper.setTo(payload.recipientEmail());
+                helper.setSubject(payload.subject());
+                helper.setText(payload.html(), true);
+                if (payload.inlineQrPng() != null && payload.inlineQrPng().length > 0) {
+                    helper.addInline("bookingQrCode", new ByteArrayResource(payload.inlineQrPng()), "image/png");
+                }
+                mailSender.send(message);
+            } else if (emailService != null && emailService.isMailTransportConfigured()) {
+                boolean sent = emailService.sendTicketConfirmationEmail(
+                        payload.recipientEmail(), payload.subject(), payload.html(), payload.inlineQrPng());
+                if (!sent) {
+                    throw new IllegalStateException("Email transport failed to dispatch email.");
+                }
+            } else {
+                log.warn("No email transport configured. Simulating {} email dispatch to {}",
+                        payload.emailType(), com.boxcinema.auth.service.AuthAuditService.maskEmail(payload.recipientEmail()));
+                runInTx(txTemplate, () -> markSentTx(outboxId));
+                return true;
             }
 
+            runInTx(txTemplate, () -> markSentTx(outboxId));
+            log.info("Outbox email [{}] dispatched successfully to {}",
+                    payload.emailType(), com.boxcinema.auth.service.AuthAuditService.maskEmail(payload.recipientEmail()));
+            return true;
+        } catch (Exception ex) {
+            log.error("Failed to send email for outbox id {}: {}", outboxId, ex.getMessage());
+            runInTx(txTemplate, () -> markFailedAttemptTx(outboxId, ex.getMessage()));
+            return false;
+        }
+    }
+
+    private DispatchPayload prepareDispatchPayload(Long outboxId) {
+        EmailOutbox outbox = emailOutboxRepository.findWithBookingById(outboxId).orElse(null);
+        if (outbox == null) {
+            return null;
+        }
+        if (outbox.getSubject() != null && outbox.getBodyHtml() != null) {
+            return new DispatchPayload(
+                    outbox.getId(),
+                    outbox.getRecipientEmail(),
+                    outbox.getEmailType(),
+                    outbox.getSubject(),
+                    outbox.getBodyHtml(),
+                    null,
+                    outbox.getBooking() != null ? outbox.getBooking().getBookingId() : null
+            );
+        }
+        if (outbox.getBooking() == null) {
+            throw new IllegalStateException("Booking reference missing for booking confirmation outbox " + outbox.getId());
+        }
+        Long bookingId = outbox.getBooking().getBookingId();
+        BookingTicketViewDto ticketView = ticketService.getTicketViewForOutbox(bookingId);
+        byte[] qrPng = bookingQrService.getBookingQrPngBytes(bookingId);
+        String ticketUrl = bookingQrService.getBookingTicketUrl(bookingId);
+        return new DispatchPayload(
+                outbox.getId(),
+                outbox.getRecipientEmail(),
+                outbox.getEmailType(),
+                "BOX Cinema - Booking Confirmation #" + ticketView.getBookingCode(),
+                buildEmailHtml(ticketView, ticketUrl),
+                qrPng,
+                bookingId
+        );
+    }
+
+    private Void markSentTx(Long outboxId) {
+        EmailOutbox outbox = emailOutboxRepository.findById(outboxId).orElse(null);
+        if (outbox != null) {
             outbox.setStatus("SENT");
             outbox.setSentAt(LocalDateTime.now());
             outbox.setLastError(null);
             emailOutboxRepository.save(outbox);
-            log.info("Ticket email dispatched successfully for booking {}", bookingId);
+        }
+        return null;
+    }
 
-        } catch (Exception ex) {
-            log.error("Failed to send ticket email for outbox id {}: {}", outbox.getId(), ex.getMessage());
+    private Void markFailedAttemptTx(Long outboxId, String errorMsg) {
+        EmailOutbox outbox = emailOutboxRepository.findById(outboxId).orElse(null);
+        if (outbox != null) {
             int retries = outbox.getRetryCount() + 1;
             outbox.setRetryCount(retries);
-            if (retries >= 3) {
-                outbox.setStatus("FAILED");
-            } else {
-                outbox.setStatus("RETRYING");
-            }
-            outbox.setLastError(ex.getMessage());
+            outbox.setStatus(retries >= MAX_RETRIES ? "FAILED" : "RETRYING");
+            outbox.setLastError(errorMsg);
             emailOutboxRepository.save(outbox);
         }
+        return null;
     }
 
     private String buildEmailHtml(BookingTicketViewDto ticket, String ticketUrl) {
@@ -109,7 +379,7 @@ public class EmailOutboxWorkerService {
         if (ticket.getTickets() != null) {
             for (var s : ticket.getTickets()) {
                 seatsHtml.append("<span style='display:inline-block;padding:4px 8px;margin:2px;background:#e2e8f0;border-radius:4px;font-weight:600;'>")
-                        .append(s.getSeatLabel())
+                        .append(org.springframework.web.util.HtmlUtils.htmlEscape(s.getSeatLabel() != null ? s.getSeatLabel() : ""))
                         .append("</span> ");
             }
         }
@@ -120,9 +390,12 @@ public class EmailOutboxWorkerService {
             foodHtml.append("<h4 style='margin:0 0 8px;color:#1e293b;'>Concessions & Combos:</h4>");
             foodHtml.append("<ul style='padding-left:20px;margin:0;color:#475569;'>");
             for (var f : ticket.getFoodItems()) {
-                foodHtml.append("<li>").append(f.getQuantity()).append("x ").append(f.getProductName());
+                foodHtml.append("<li>").append(f.getQuantity()).append("x ")
+                        .append(org.springframework.web.util.HtmlUtils.htmlEscape(f.getProductName() != null ? f.getProductName() : ""));
                 if (f.getVariantName() != null && !f.getVariantName().isBlank()) {
-                    foodHtml.append(" (").append(f.getVariantName()).append(")");
+                    foodHtml.append(" (")
+                            .append(org.springframework.web.util.HtmlUtils.htmlEscape(f.getVariantName()))
+                            .append(")");
                 }
                 foodHtml.append(" - ").append(nf.format(f.getUnitPrice().multiply(java.math.BigDecimal.valueOf(f.getQuantity())))).append(" VND</li>");
             }
@@ -175,15 +448,15 @@ public class EmailOutboxWorkerService {
             </body>
             </html>
             """.formatted(
-                ticket.getMovieTitle() != null ? ticket.getMovieTitle() : "Movie Ticket",
-                ticket.getBookingCode(),
-                ticketUrl != null ? ticketUrl : "#",
-                ticket.getCinemaName() != null ? ticket.getCinemaName() : "BOX Cinema",
-                ticket.getRoomName() != null ? ticket.getRoomName() : "Auditorium",
-                ticket.getShowtimeStart() != null ? ticket.getShowtimeStart() : "",
+                org.springframework.web.util.HtmlUtils.htmlEscape(ticket.getMovieTitle() != null ? ticket.getMovieTitle() : "Movie Ticket"),
+                org.springframework.web.util.HtmlUtils.htmlEscape(ticket.getBookingCode() != null ? ticket.getBookingCode() : ""),
+                org.springframework.web.util.HtmlUtils.htmlEscape(ticketUrl != null ? ticketUrl : "#"),
+                org.springframework.web.util.HtmlUtils.htmlEscape(ticket.getCinemaName() != null ? ticket.getCinemaName() : "BOX Cinema"),
+                org.springframework.web.util.HtmlUtils.htmlEscape(ticket.getRoomName() != null ? ticket.getRoomName() : "Auditorium"),
+                org.springframework.web.util.HtmlUtils.htmlEscape(ticket.getShowtimeStart() != null ? ticket.getShowtimeStart() : ""),
                 seatsHtml.toString(),
                 foodHtml.toString(),
-                nf.format(ticket.getTotalAmount())
+                nf.format(ticket.getTotalAmount() != null ? ticket.getTotalAmount() : java.math.BigDecimal.ZERO)
         );
     }
 }

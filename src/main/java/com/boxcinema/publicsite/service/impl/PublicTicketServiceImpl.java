@@ -147,7 +147,10 @@ public class PublicTicketServiceImpl implements PublicTicketService {
                     : booking.getGuestPhone());
         }
 
-        Optional<Payment> paymentOpt = paymentRepository.findByBooking_BookingId(booking.getBookingId());
+        Optional<Payment> paymentOpt = paymentRepository
+                .findFirstByBooking_BookingIdAndPaymentStatusOrderByPaymentIdDesc(booking.getBookingId(), "PAID")
+                .or(() -> paymentRepository.findTopByBooking_BookingIdOrderByPaymentIdDesc(booking.getBookingId()))
+                .or(() -> paymentRepository.findByBooking_BookingId(booking.getBookingId()));
         String paymentStatus = paymentOpt.map(Payment::getPaymentStatus)
                 .filter(s -> s != null && !s.isBlank())
                 .orElse("CONFIRMED".equalsIgnoreCase(booking.getBookingStatus()) ? "COMPLETED" : "PENDING");

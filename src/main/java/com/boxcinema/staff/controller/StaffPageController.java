@@ -37,4 +37,10 @@ public class StaffPageController {
         model.addAttribute("activePage", "staff-food");
         return "staff/food";
     }
+
+    @GetMapping("/incidents")
+    public String incidentsPage(Model model) {
+        model.addAttribute("activePage", "staff-incidents");
+        return "staff/incidents";
+    }
 }

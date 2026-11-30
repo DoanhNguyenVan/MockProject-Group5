@@ -142,7 +142,6 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.ignoringRequestMatchers(
                         "/api/quick-booking/**",
                         "/api/booking/showtimes/**",
-                        "/admin/api/**",
                         "/api/payments/**",
                         "/api/bookings/**",
                         "/api/customer/bookings/**",
@@ -166,6 +165,10 @@ public class SecurityConfig {
                                 AnyRequestMatcher.INSTANCE))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/oauth2/authorization/google-link").authenticated()
+                        .requestMatchers(
+                                "/api/refunds/public/evidence/**",
+                                "/api/refunds/evidence/**")
+                        .authenticated()
                         .requestMatchers(
                                 "/", "/home", "/about", "/contact",
                                 "/showtimes", "/showtimes/**",
@@ -196,8 +199,11 @@ public class SecurityConfig {
                                 "/api/quick-booking/**",
                                 "/api/booking/showtimes/**",
                                 "/api/chat/**",
+                                "/api/refunds/public/**",
                                 "/api/food/**",
                                 "/api/vouchers/**",
+                                "/api/payments/payos/webhook",
+                                "/api/payments/payos/payout/webhook",
                                 "/api/payments/**",
                                 "/api/bookings/**",
                                 "/uploads/avatars/**",
@@ -206,8 +212,8 @@ public class SecurityConfig {
                         .permitAll()
                         .requestMatchers("/scan", "/ticket-scanner").hasAnyRole("STAFF", "MANAGER", "ADMIN")
                         .requestMatchers("/t/**", "/api/public/**").authenticated()
-                        .requestMatchers("/admin/**").hasRole("ADMIN")
-                        .requestMatchers("/manager/**").hasAnyRole("MANAGER", "ADMIN")
+                        .requestMatchers("/admin/**", "/api/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/manager/**", "/api/manager/**").hasAnyRole("MANAGER", "ADMIN")
                         .requestMatchers("/staff/**", "/api/staff/**").hasAnyRole("STAFF", "MANAGER", "ADMIN")
                         .requestMatchers("/booking/**", "/my-tickets/**")
                         .access(authenticatedNotStaff)
@@ -220,6 +226,7 @@ public class SecurityConfig {
                                 "/oauth2/link/google/**",
                                 "/oauth2/set-password/google/**",
                                 "/api/account/**",
+                                "/api/customer/bank-accounts/**",
                                 "/api/auth/google/**",
                                 "/api/auth/me",
                                 "/api/auth/logout",
@@ -315,7 +322,7 @@ public class SecurityConfig {
 
                 // Check for saved redirect after customer login (e.g. from seat selection)
                 String redirect = (String) session.getAttribute("REDIRECT_AFTER_LOGIN");
-                if (redirect != null && !redirect.isBlank() && redirect.startsWith("/")) {
+                if (isSafeRelativeRedirect(redirect)) {
                     session.removeAttribute("REDIRECT_AFTER_LOGIN");
                     response.sendRedirect(redirect);
                     return;
@@ -357,6 +364,16 @@ public class SecurityConfig {
         } catch (IllegalArgumentException ex) {
             return null;
         }
+    }
+
+    private boolean isSafeRelativeRedirect(String redirect) {
+        return redirect != null
+                && !redirect.isBlank()
+                && redirect.startsWith("/")
+                && !redirect.startsWith("//")
+                && !redirect.startsWith("/\\")
+                && !redirect.contains("\r")
+                && !redirect.contains("\n");
     }
 
     @Bean
