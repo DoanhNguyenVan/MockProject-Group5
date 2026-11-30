@@ -34,9 +34,44 @@ public class SchemaCompatibilityInitializer implements ApplicationRunner {
             String usersTable = resolveExactTableName("users");
             String moviesTable = resolveExactTableName("movies");
             String bookingQrTable = resolveExactTableName("booking_qr");
+            String promotionsTable = resolveExactTableName("promotions");
+            String inquiriesTable = resolveExactTableName("inquiries");
 
             if (usersTable != null) {
                 ensureColumnExists(usersTable, "users", "avatar_url", "VARCHAR(500) NULL");
+                ensureColumnExists(usersTable, "users", "cinema_id", "BIGINT NULL");
+            }
+
+            if (promotionsTable == null) {
+                jdbcTemplate.execute(
+                        "CREATE TABLE IF NOT EXISTS promotions (" +
+                                "promotion_id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
+                                "cinema_id BIGINT NULL, " +
+                                "promotion_name VARCHAR(150) NOT NULL, " +
+                                "description TEXT NULL, " +
+                                "voucher_code VARCHAR(50) NULL UNIQUE, " +
+                                "discount_type VARCHAR(20) NOT NULL, " +
+                                "discount_value DECIMAL(12,2) NOT NULL, " +
+                                "max_discount DECIMAL(12,2) NULL, " +
+                                "min_order_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00, " +
+                                "applicable_scope VARCHAR(30) NOT NULL DEFAULT 'ALL', " +
+                                "start_at DATETIME NOT NULL, " +
+                                "end_at DATETIME NOT NULL, " +
+                                "usage_limit INT NULL, " +
+                                "usage_count INT NOT NULL DEFAULT 0, " +
+                                "per_user_limit INT NULL, " +
+                                "status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'" +
+                                ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+                );
+                promotionsTable = resolveExactTableName("promotions");
+            }
+
+            if (promotionsTable != null) {
+                ensureColumnExists(promotionsTable, "promotions", "cinema_id", "BIGINT NULL");
+            }
+
+            if (inquiriesTable != null) {
+                ensureColumnExists(inquiriesTable, "inquiries", "cinema_id", "BIGINT NULL");
             }
 
             if (bookingQrTable != null) {

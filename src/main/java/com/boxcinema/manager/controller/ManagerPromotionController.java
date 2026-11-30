@@ -17,6 +17,7 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import java.util.Collections;
 import java.util.List;
 
 @Controller
@@ -43,14 +44,16 @@ public class ManagerPromotionController {
             HttpSession session,
             Model model) {
 
-        if (authentication != null && authentication.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"))) {
-            return "redirect:/admin/promotions";
-        }
-
         Long cinemaId = resolveManagerCinemaId(authentication, session);
         if (cinemaId == null) {
             model.addAttribute("errorMessage", "Your account is not assigned to any cinema. Please contact an Administrator.");
+            model.addAttribute("cinema", null);
+            model.addAttribute("promotions", Collections.emptyList());
+            model.addAttribute("totalCount", 0);
+            model.addAttribute("activeCount", 0);
+            model.addAttribute("inactiveCount", 0);
+            model.addAttribute("selectedStatus", status != null ? status : "ALL");
+            model.addAttribute("activeSection", "vouchers");
             return "manager/vouchers/list";
         }
 
@@ -161,6 +164,15 @@ public class ManagerPromotionController {
                 }
                 return user.getCinemaId();
             }
+        }
+
+        // Fallback for Administrator managing regional promotions: default to the first available cinema
+        if (authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"))) {
+            return cinemaRepository.findAll().stream()
+                    .map(Cinema::getCinemaId)
+                    .findFirst()
+                    .orElse(null);
         }
 
         return null;

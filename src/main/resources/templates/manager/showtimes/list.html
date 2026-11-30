@@ -87,7 +87,7 @@
                   </tr>
                 </thead>
                 <tbody id="showtimeTableBody">
-                  <tr th:if="${#lists.isEmpty(showtimes)}">
+                  <tr th:if="${showtimes == null or #lists.isEmpty(showtimes)}">
                     <td colspan="8" style="text-align: center; padding: 48px 16px; color: var(--box-text-muted);">
                       <div style="font-size: 32px; margin-bottom: 8px;">◷</div>
                       <p style="margin: 0; font-size: 14px;">No showtimes found matching the filter criteria.</p>
@@ -124,7 +124,7 @@
                     </td>
                     <td>
                       <div style="font-weight: 600; color: var(--box-text-primary);" th:text="${st.room.roomName}">Screen 01</div>
-                      <div style="font-size: 12px; color: var(--box-text-secondary);" th:text="${cinema.cinemaName}">BOX Cinema Hà Nội</div>
+                      <div style="font-size: 12px; color: var(--box-text-secondary);" th:text="${cinema != null ? cinema.cinemaName : 'BOX Cinema'}">BOX Cinema Hà Nội</div>
                     </td>
                     <td style="text-align: center;">
                       <span class="badge"
