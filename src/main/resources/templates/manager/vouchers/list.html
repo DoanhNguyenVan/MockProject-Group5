@@ -104,8 +104,8 @@
 
                   <!-- Promotion Name & Desc -->
                   <td>
-                    <div class="fw-bold text-light" th:text="${v.promotionName}">Hanoi Grand Opening</div>
-                    <div class="text-secondary small" style="max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+                    <div class="fw-bold" style="color: var(--box-text-primary);" th:text="${v.promotionName}">Hanoi Grand Opening</div>
+                    <div class="small" style="color: var(--box-text-muted); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
                          th:if="${v.description != null and !#strings.isEmpty(v.description)}"
                          th:text="${v.description}">Description</div>
                   </td>
@@ -189,20 +189,24 @@
       <button type="button" class="admin-icon-button" onclick="this.closest('dialog').close()">×</button>
     </div>
 
-    <form id="voucherForm" method="post" action="/manager/vouchers/create" class="mt-3">
+    <form id="voucherForm" method="post" action="/manager/vouchers/create" class="mt-3" novalidate>
       <input type="hidden" th:name="${_csrf != null ? _csrf.parameterName : '_csrf'}" th:value="${_csrf != null ? _csrf.token : ''}" />
+
+      <div id="voucherFormAlert" class="alert alert-danger py-2 px-3 small mb-3" role="alert" style="display: none;"></div>
 
       <div class="row g-3">
         <div class="col-md-6">
           <label for="vCode" class="form-label admin-form-label">Voucher Code *</label>
           <input type="text" id="vCode" name="voucherCode" class="admin-input w-100 text-uppercase"
                  placeholder="e.g., HANOI20" required pattern="[A-Za-z0-9_-]{3,50}">
+          <div class="voucher-field-error" data-error-for="vCode"></div>
         </div>
 
         <div class="col-md-6">
           <label for="vName" class="form-label admin-form-label">Promotion Name *</label>
           <input type="text" id="vName" name="promotionName" class="admin-input w-100"
                  placeholder="e.g., Hanoi Weekend Special" required maxlength="150">
+          <div class="voucher-field-error" data-error-for="vName"></div>
         </div>
 
         <div class="col-12">
@@ -211,52 +215,60 @@
                  placeholder="Brief description shown to customers...">
         </div>
 
-        <div class="col-md-4">
+        <div class="col-md-4" id="vTypeWrap">
           <label for="vType" class="form-label admin-form-label">Discount Type *</label>
           <select id="vType" name="discountType" class="admin-input w-100" onchange="toggleMaxDiscount()" required>
             <option value="PERCENT">Percentage (%)</option>
             <option value="FIXED">Fixed Amount (VND)</option>
           </select>
+          <div class="voucher-field-error" data-error-for="vType"></div>
         </div>
 
-        <div class="col-md-4">
-          <label for="vValue" class="form-label admin-form-label">Discount Value *</label>
+        <div class="col-md-4" id="vValueWrap">
+          <label for="vValue" id="vValueLabel" class="form-label admin-form-label">Discount Value (%) *</label>
           <input type="number" id="vValue" name="discountValue" class="admin-input w-100"
-                 min="1" step="0.01" required>
+                 min="1" max="100" step="0.01" placeholder="e.g., 15" required>
+          <div class="voucher-field-error" data-error-for="vValue"></div>
         </div>
 
         <div class="col-md-4" id="vMaxWrap">
           <label for="vMax" class="form-label admin-form-label">Max Discount (VND)</label>
           <input type="number" id="vMax" name="maxDiscount" class="admin-input w-100"
-                 min="0" step="1000" placeholder="Optional cap">
+                 min="1000" step="1000" placeholder="Optional cap (≥ 1,000)">
+          <div class="voucher-field-error" data-error-for="vMax"></div>
         </div>
 
         <div class="col-md-4">
           <label for="vMin" class="form-label admin-form-label">Min Order Amount (VND)</label>
           <input type="number" id="vMin" name="minOrderAmount" class="admin-input w-100"
                  min="0" step="1000" value="0">
+          <div class="voucher-field-error" data-error-for="vMin"></div>
         </div>
 
         <div class="col-md-4">
           <label for="vUsageLimit" class="form-label admin-form-label">Total Usage Limit</label>
           <input type="number" id="vUsageLimit" name="usageLimit" class="admin-input w-100"
-                 min="1" placeholder="Unlimited">
+                 min="1" step="1" placeholder="Unlimited">
+          <div class="voucher-field-error" data-error-for="vUsageLimit"></div>
         </div>
 
         <div class="col-md-4">
           <label for="vPerUser" class="form-label admin-form-label">Limit Per User</label>
           <input type="number" id="vPerUser" name="perUserLimit" class="admin-input w-100"
-                 min="1" placeholder="Unlimited">
+                 min="1" step="1" placeholder="Unlimited">
+          <div class="voucher-field-error" data-error-for="vPerUser"></div>
         </div>
 
         <div class="col-md-4">
           <label for="vStart" class="form-label admin-form-label">Start Date &amp; Time *</label>
           <input type="datetime-local" id="vStart" name="startAt" class="admin-input w-100" required>
+          <div class="voucher-field-error" data-error-for="vStart"></div>
         </div>
 
         <div class="col-md-4">
           <label for="vEnd" class="form-label admin-form-label">End Date &amp; Time *</label>
           <input type="datetime-local" id="vEnd" name="endAt" class="admin-input w-100" required>
+          <div class="voucher-field-error" data-error-for="vEnd"></div>
         </div>
 
         <div class="col-md-4">
@@ -265,6 +277,7 @@
             <option value="ACTIVE">ACTIVE</option>
             <option value="INACTIVE">INACTIVE</option>
           </select>
+          <div class="voucher-field-error" data-error-for="vStatus"></div>
         </div>
       </div>
 
@@ -275,14 +288,31 @@
     </form>
   </dialog>
 
+  <style>
+    .voucher-field-error {
+      color: #f87171;
+      font-size: 11.5px;
+      margin-top: 4px;
+      line-height: 1.35;
+      min-height: 0;
+    }
+    html[data-theme="light"] .voucher-field-error {
+      color: #dc2626;
+    }
+    .admin-input.is-invalid {
+      border-color: #ef4444 !important;
+      box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.22) !important;
+    }
+  </style>
+
   <!-- Delete Confirmation Dialog -->
   <dialog id="deleteVoucherModal" class="admin-dialog" style="max-width: 460px; width: 95vw;">
     <div class="admin-dialog-heading">
       <h2 style="margin: 0; font-size: 18px; font-weight: 700; color: #ef4444;">Confirm Delete Voucher</h2>
       <button type="button" class="admin-icon-button" onclick="this.closest('dialog').close()">×</button>
     </div>
-    <p class="mt-3 mb-4 text-secondary">
-      Are you sure you want to permanently delete voucher <strong id="delCode" class="text-light">CODE</strong>?
+    <p class="mt-3 mb-4" style="color: var(--box-text-muted);">
+      Are you sure you want to permanently delete voucher <strong id="delCode" style="color: var(--box-text-primary); font-family: monospace;">CODE</strong>?
     </p>
     <form id="deleteVoucherForm" method="post" action="">
       <input type="hidden" th:name="${_csrf != null ? _csrf.parameterName : '_csrf'}" th:value="${_csrf != null ? _csrf.token : ''}" />
@@ -294,34 +324,237 @@
   </dialog>
 
   <script>
+    let voucherFormSubmittedOnce = false;
+    let voucherModalMode = 'create';
+    let voucherOriginalStartISO = '';
+
+    function getNowMinuteDate() {
+      const d = new Date();
+      d.setSeconds(0, 0);
+      return d;
+    }
+
+    function toLocalISOStringMinute(dateObj) {
+      const tzOffset = dateObj.getTimezoneOffset() * 60000;
+      return new Date(dateObj.getTime() - tzOffset).toISOString().slice(0, 16);
+    }
+
+    function getNowMinuteLocalISO() {
+      return toLocalISOStringMinute(getNowMinuteDate());
+    }
+
     function toggleMaxDiscount() {
       const type = document.getElementById('vType').value;
-      document.getElementById('vMaxWrap').style.display = (type === 'PERCENT') ? 'block' : 'none';
+      const isPercent = type === 'PERCENT';
+      document.getElementById('vMaxWrap').style.display = isPercent ? 'block' : 'none';
+      document.getElementById('vTypeWrap').className = isPercent ? 'col-md-4' : 'col-md-6';
+      document.getElementById('vValueWrap').className = isPercent ? 'col-md-4' : 'col-md-6';
+
+      const valInput = document.getElementById('vValue');
+      const valLabel = document.getElementById('vValueLabel');
+      if (isPercent) {
+        valLabel.textContent = 'Discount Value (%) *';
+        valInput.min = '1';
+        valInput.max = '100';
+        valInput.step = '0.01';
+        valInput.placeholder = 'e.g., 15';
+      } else {
+        valLabel.textContent = 'Discount Value (VND) *';
+        valInput.min = '1000';
+        valInput.removeAttribute('max');
+        valInput.step = '1000';
+        valInput.placeholder = 'e.g., 30000';
+        document.getElementById('vMax').value = '';
+      }
+      if (voucherFormSubmittedOnce) validateVoucherForm();
+    }
+
+    function clearVoucherValidation() {
+      voucherFormSubmittedOnce = false;
+      const alertBox = document.getElementById('voucherFormAlert');
+      alertBox.style.display = 'none';
+      alertBox.textContent = '';
+      document.querySelectorAll('#voucherForm .admin-input').forEach(el => el.classList.remove('is-invalid'));
+      document.querySelectorAll('#voucherForm .voucher-field-error').forEach(el => { el.textContent = ''; });
+    }
+
+    function syncEndMinConstraint() {
+      const nowMinISO = getNowMinuteLocalISO();
+      const startInput = document.getElementById('vStart');
+      const endInput = document.getElementById('vEnd');
+
+      if (voucherModalMode === 'create') {
+        startInput.min = nowMinISO;
+      } else if (voucherOriginalStartISO && voucherOriginalStartISO < nowMinISO) {
+        startInput.min = voucherOriginalStartISO;
+      } else {
+        startInput.min = nowMinISO;
+      }
+
+      const startVal = startInput.value;
+      endInput.min = (startVal && startVal > nowMinISO) ? startVal : nowMinISO;
+    }
+
+    function validateVoucherForm() {
+      const errors = {};
+      const code = (document.getElementById('vCode').value || '').trim();
+      const name = (document.getElementById('vName').value || '').trim();
+      const type = document.getElementById('vType').value;
+      const isPercent = type === 'PERCENT';
+      const valRaw = (document.getElementById('vValue').value || '').trim();
+      const maxRaw = (document.getElementById('vMax').value || '').trim();
+      const minRaw = (document.getElementById('vMin').value || '').trim();
+      const usageRaw = (document.getElementById('vUsageLimit').value || '').trim();
+      const perUserRaw = (document.getElementById('vPerUser').value || '').trim();
+      const startRaw = (document.getElementById('vStart').value || '').trim();
+      const endRaw = (document.getElementById('vEnd').value || '').trim();
+      const status = document.getElementById('vStatus').value;
+
+      if (!code) {
+        errors.vCode = 'Please enter a voucher code.';
+      } else if (!/^[A-Za-z0-9_-]{3,50}$/.test(code)) {
+        errors.vCode = 'Code must be 3–50 characters (letters, numbers, - or _).';
+      }
+
+      if (!name) {
+        errors.vName = 'Please enter a promotion name.';
+      } else if (name.length > 150) {
+        errors.vName = 'Promotion name cannot exceed 150 characters.';
+      }
+
+      const valNum = Number(valRaw);
+      if (!valRaw || Number.isNaN(valNum) || valNum <= 0) {
+        errors.vValue = 'Discount value must be greater than 0.';
+      } else if (isPercent) {
+        if (valNum > 100) {
+          errors.vValue = 'Percentage discount cannot exceed 100%.';
+        }
+      } else {
+        if (!Number.isInteger(valNum)) {
+          errors.vValue = 'Fixed discount must be a whole VND amount.';
+        } else if (valNum < 1000) {
+          errors.vValue = 'Fixed discount must be at least 1,000 VND.';
+        }
+      }
+
+      if (isPercent && maxRaw !== '') {
+        const maxNum = Number(maxRaw);
+        if (Number.isNaN(maxNum) || !Number.isInteger(maxNum) || maxNum < 1000) {
+          errors.vMax = 'Max discount must be a whole amount ≥ 1,000 VND (or leave blank).';
+        }
+      }
+
+      let minNum = 0;
+      if (minRaw !== '') {
+        minNum = Number(minRaw);
+        if (Number.isNaN(minNum) || !Number.isInteger(minNum) || minNum < 0) {
+          errors.vMin = 'Min order amount must be a whole amount ≥ 0 VND.';
+        } else if (!isPercent && !errors.vValue && minNum > 0 && valNum > minNum) {
+          errors.vValue = 'Fixed discount cannot exceed minimum order amount (' + minNum.toLocaleString('en-US') + ' VND).';
+        }
+      }
+
+      let usageNum = null;
+      if (usageRaw !== '') {
+        usageNum = Number(usageRaw);
+        if (Number.isNaN(usageNum) || !Number.isInteger(usageNum) || usageNum < 1) {
+          errors.vUsageLimit = 'Total usage limit must be a whole number ≥ 1.';
+        }
+      }
+
+      let perUserNum = null;
+      if (perUserRaw !== '') {
+        perUserNum = Number(perUserRaw);
+        if (Number.isNaN(perUserNum) || !Number.isInteger(perUserNum) || perUserNum < 1) {
+          errors.vPerUser = 'Per-user limit must be a whole number ≥ 1.';
+        } else if (usageNum !== null && !errors.vUsageLimit && perUserNum > usageNum) {
+          errors.vPerUser = 'Limit Per User (' + perUserNum + ') cannot exceed Total Usage Limit (' + usageNum + ').';
+        }
+      }
+
+      const nowFloor = getNowMinuteDate();
+      const startDate = startRaw ? new Date(startRaw) : null;
+      const endDate = endRaw ? new Date(endRaw) : null;
+      if (!startRaw || !startDate || Number.isNaN(startDate.getTime())) {
+        errors.vStart = 'Please select a valid start date & time.';
+      } else if (voucherModalMode === 'create') {
+        if (startDate < nowFloor) {
+          errors.vStart = 'Start date & time cannot be in the past.';
+        }
+      } else {
+        const origStartDate = voucherOriginalStartISO ? new Date(voucherOriginalStartISO) : null;
+        if (!origStartDate || Number.isNaN(origStartDate.getTime()) || origStartDate >= nowFloor) {
+          if (startDate < nowFloor) {
+            errors.vStart = 'Start date & time cannot be in the past.';
+          }
+        } else if (startDate < origStartDate) {
+          errors.vStart = 'Cannot move start date & time earlier into the past.';
+        }
+      }
+
+      if (!endRaw || !endDate || Number.isNaN(endDate.getTime())) {
+        errors.vEnd = 'Please select a valid end date & time.';
+      } else if (voucherModalMode === 'create' && endDate <= nowFloor) {
+        errors.vEnd = 'End date & time cannot be in the past.';
+      } else if (startDate && !Number.isNaN(startDate.getTime()) && endDate <= startDate) {
+        errors.vEnd = 'End date & time must be after Start date & time.';
+      } else if (status === 'ACTIVE' && endDate <= new Date()) {
+        errors.vEnd = 'End date & time is in the past. Pick a future date or set Status to INACTIVE.';
+        errors.vStatus = 'Cannot set ACTIVE for an expired voucher.';
+      }
+
+      document.querySelectorAll('#voucherForm .admin-input').forEach(el => {
+        el.classList.toggle('is-invalid', Boolean(errors[el.id]));
+      });
+      document.querySelectorAll('#voucherForm .voucher-field-error').forEach(el => {
+        const fieldId = el.getAttribute('data-error-for');
+        el.textContent = errors[fieldId] || '';
+      });
+
+      const errorKeys = Object.keys(errors);
+      const alertBox = document.getElementById('voucherFormAlert');
+      if (errorKeys.length > 0) {
+        alertBox.textContent = 'Please fix ' + errorKeys.length + ' validation error' + (errorKeys.length > 1 ? 's' : '') + ' highlighted below before saving.';
+        alertBox.style.display = 'block';
+        return false;
+      }
+
+      alertBox.style.display = 'none';
+      alertBox.textContent = '';
+      return true;
     }
 
     function openAddVoucherModal() {
+      voucherModalMode = 'create';
+      voucherOriginalStartISO = '';
       document.getElementById('modalTitle').textContent = 'Create Branch Voucher';
       document.getElementById('voucherForm').action = '/manager/vouchers/create';
       document.getElementById('voucherForm').reset();
+      clearVoucherValidation();
       document.getElementById('vStatus').value = 'ACTIVE';
       document.getElementById('vMin').value = '0';
       toggleMaxDiscount();
 
-      const now = new Date();
-      const tzOffset = now.getTimezoneOffset() * 60000;
-      const startISO = new Date(now - tzOffset).toISOString().slice(0, 16);
+      const now = getNowMinuteDate();
+      const startObj = new Date(now.getTime() + 5 * 60000);
       const endObj = new Date(now.getTime() + 7 * 24 * 60 * 60000);
-      const endISO = new Date(endObj - tzOffset).toISOString().slice(0, 16);
-      document.getElementById('vStart').value = startISO;
-      document.getElementById('vEnd').value = endISO;
+      document.getElementById('vStart').value = toLocalISOStringMinute(startObj);
+      document.getElementById('vEnd').value = toLocalISOStringMinute(endObj);
+      syncEndMinConstraint();
 
       document.getElementById('voucherModal').showModal();
     }
 
     function openEditVoucherModal(tr) {
       const id = tr.getAttribute('data-id');
+      voucherModalMode = 'edit';
+      const start = tr.getAttribute('data-start');
+      const end = tr.getAttribute('data-end');
+      voucherOriginalStartISO = start ? start.slice(0, 16) : '';
+
       document.getElementById('modalTitle').textContent = 'Edit Voucher';
       document.getElementById('voucherForm').action = '/manager/vouchers/edit/' + id;
+      clearVoucherValidation();
 
       document.getElementById('vCode').value = tr.getAttribute('data-code') || '';
       document.getElementById('vName').value = tr.getAttribute('data-name') || '';
@@ -334,10 +567,9 @@
       document.getElementById('vPerUser').value = tr.getAttribute('data-per-user') || '';
       document.getElementById('vStatus').value = tr.getAttribute('data-status') || 'ACTIVE';
 
-      const start = tr.getAttribute('data-start');
-      const end = tr.getAttribute('data-end');
       if (start) document.getElementById('vStart').value = start.slice(0, 16);
       if (end) document.getElementById('vEnd').value = end.slice(0, 16);
+      syncEndMinConstraint();
 
       toggleMaxDiscount();
       document.getElementById('voucherModal').showModal();
@@ -350,6 +582,39 @@
       document.getElementById('deleteVoucherForm').action = '/manager/vouchers/delete/' + id;
       document.getElementById('deleteVoucherModal').showModal();
     }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      const form = document.getElementById('voucherForm');
+      if (!form) return;
+
+      form.addEventListener('submit', (e) => {
+        voucherFormSubmittedOnce = true;
+        if (!validateVoucherForm()) {
+          e.preventDefault();
+          const firstInvalid = form.querySelector('.admin-input.is-invalid');
+          if (firstInvalid) firstInvalid.focus();
+        }
+      });
+
+      document.getElementById('vStart').addEventListener('change', () => {
+        syncEndMinConstraint();
+        validateVoucherForm();
+      });
+
+      document.getElementById('vEnd').addEventListener('change', () => {
+        syncEndMinConstraint();
+        validateVoucherForm();
+      });
+
+      form.querySelectorAll('.admin-input').forEach(el => {
+        el.addEventListener('input', () => {
+          if (voucherFormSubmittedOnce) validateVoucherForm();
+        });
+        el.addEventListener('change', () => {
+          if (voucherFormSubmittedOnce) validateVoucherForm();
+        });
+      });
+    });
   </script>
 </body>
 </html>

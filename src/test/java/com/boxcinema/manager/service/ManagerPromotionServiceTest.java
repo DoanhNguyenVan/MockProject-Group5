@@ -107,6 +107,36 @@ class ManagerPromotionServiceTest {
         verify(promotionRepository, never()).delete(any());
     }
 
+    @Test
+    void createManagerPromotion_rejectsInvalidLimitsPastEndAndFixedOverMinOrder() {
+        ManagerPromotionRequestDto badLimits = buildValidRequest("HANOI_LIM");
+        badLimits.setUsageLimit(1);
+        badLimits.setPerUserLimit(6);
+        assertThrows(IllegalArgumentException.class, () -> managerPromotionService.createManagerPromotion(1L, badLimits));
+
+        ManagerPromotionRequestDto pastStart = buildValidRequest("HANOI_PAST_START");
+        pastStart.setStartAt(LocalDateTime.now().minusDays(2));
+        pastStart.setEndAt(LocalDateTime.now().plusDays(5));
+        pastStart.setStatus("INACTIVE");
+        assertThrows(IllegalArgumentException.class, () -> managerPromotionService.createManagerPromotion(1L, pastStart));
+
+        ManagerPromotionRequestDto pastEnd = buildValidRequest("HANOI_PAST");
+        pastEnd.setStartAt(LocalDateTime.now().minusDays(3));
+        pastEnd.setEndAt(LocalDateTime.now().minusDays(1));
+        pastEnd.setStatus("ACTIVE");
+        assertThrows(IllegalArgumentException.class, () -> managerPromotionService.createManagerPromotion(1L, pastEnd));
+
+        ManagerPromotionRequestDto fixedOverMin = buildValidRequest("HANOI_FIX");
+        fixedOverMin.setDiscountType("FIXED");
+        fixedOverMin.setDiscountValue(new BigDecimal("50000"));
+        fixedOverMin.setMinOrderAmount(new BigDecimal("19000"));
+        assertThrows(IllegalArgumentException.class, () -> managerPromotionService.createManagerPromotion(1L, fixedOverMin));
+
+        ManagerPromotionRequestDto zeroCap = buildValidRequest("HANOI_CAP");
+        zeroCap.setMaxDiscount(BigDecimal.ZERO);
+        assertThrows(IllegalArgumentException.class, () -> managerPromotionService.createManagerPromotion(1L, zeroCap));
+    }
+
     private ManagerPromotionRequestDto buildValidRequest(String code) {
         ManagerPromotionRequestDto req = new ManagerPromotionRequestDto();
         req.setPromotionName("Hanoi Promo");

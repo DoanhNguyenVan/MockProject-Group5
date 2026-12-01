@@ -201,6 +201,8 @@
       <input type="hidden" id="modalShowtimeId" name="showtimeId">
       <input type="hidden" name="cinemaId" th:value="${cinema.cinemaId}">
 
+      <div id="showtimeFormAlert" class="alert alert-danger py-2 px-3 small mt-3 mb-0" role="alert" style="display: none;"></div>
+
       <div class="admin-form-grid" style="grid-template-columns: 1fr 1fr; gap: 16px; margin: 20px 0;">
         <!-- Movie selection -->
         <div class="admin-field-wide">
@@ -249,6 +251,7 @@
             Start time *
           </label>
           <input type="datetime-local" id="modalStartAt" name="startAt" class="admin-input" required onchange="onMovieOrStartChange()">
+          <div id="modalStartAtError" class="showtime-field-error"></div>
         </div>
 
         <!-- End Time -->
@@ -256,7 +259,8 @@
           <label for="modalEndAt" style="font-size: 13px; font-weight: 600; color: var(--box-text-primary); margin-bottom: 6px; display: block;">
             End time (Auto-calculated from movie duration) *
           </label>
-          <input type="datetime-local" id="modalEndAt" name="endAt" class="admin-input" required>
+          <input type="datetime-local" id="modalEndAt" name="endAt" class="admin-input" required onchange="validateShowtimeDates()">
+          <div id="modalEndAtError" class="showtime-field-error"></div>
         </div>
 
         <!-- Base Price -->
@@ -319,10 +323,114 @@
     </form>
   </dialog>
 
+  <style>
+    .showtime-field-error {
+      color: #f87171;
+      font-size: 11.5px;
+      margin-top: 4px;
+      line-height: 1.35;
+    }
+    html[data-theme="light"] .showtime-field-error {
+      color: #dc2626;
+    }
+    .admin-input.is-invalid {
+      border-color: #ef4444 !important;
+      box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.22) !important;
+    }
+  </style>
+
   <script th:inline="javascript">
+    function getShowtimeNowMinuteDate() {
+      const d = new Date();
+      d.setSeconds(0, 0);
+      return d;
+    }
+
+    function toShowtimeLocalISO(dateObj) {
+      const tzOffset = dateObj.getTimezoneOffset() * 60000;
+      return new Date(dateObj.getTime() - tzOffset).toISOString().slice(0, 16);
+    }
+
+    function getShowtimeCurrentMinISO() {
+      return toShowtimeLocalISO(getShowtimeNowMinuteDate());
+    }
+
+    function clearShowtimeDateErrors() {
+      const alertBox = document.getElementById('showtimeFormAlert');
+      if (alertBox) { alertBox.style.display = 'none'; alertBox.textContent = ''; }
+      const startInput = document.getElementById('modalStartAt');
+      const endInput = document.getElementById('modalEndAt');
+      if (startInput) startInput.classList.remove('is-invalid');
+      if (endInput) endInput.classList.remove('is-invalid');
+      const startErr = document.getElementById('modalStartAtError');
+      const endErr = document.getElementById('modalEndAtError');
+      if (startErr) startErr.textContent = '';
+      if (endErr) endErr.textContent = '';
+    }
+
+    function syncShowtimeMinConstraints() {
+      const currentMin = getShowtimeCurrentMinISO();
+      const startInput = document.getElementById('modalStartAt');
+      const endInput = document.getElementById('modalEndAt');
+      startInput.min = currentMin;
+      const startVal = startInput.value;
+      endInput.min = (startVal && startVal > currentMin) ? startVal : currentMin;
+    }
+
+    function validateShowtimeDates() {
+      syncShowtimeMinConstraints();
+      const startInput = document.getElementById('modalStartAt');
+      const endInput = document.getElementById('modalEndAt');
+      const startErr = document.getElementById('modalStartAtError');
+      const endErr = document.getElementById('modalEndAtError');
+      const alertBox = document.getElementById('showtimeFormAlert');
+
+      const nowFloor = getShowtimeNowMinuteDate();
+      const startVal = (startInput.value || '').trim();
+      const endVal = (endInput.value || '').trim();
+      const startDate = startVal ? new Date(startVal) : null;
+      const endDate = endVal ? new Date(endVal) : null;
+
+      let sMsg = '';
+      let eMsg = '';
+
+      if (startVal) {
+        if (!startDate || Number.isNaN(startDate.getTime())) {
+          sMsg = 'Please select a valid start time.';
+        } else if (startDate < nowFloor) {
+          sMsg = 'Start time cannot be in the past.';
+        }
+      }
+
+      if (endVal) {
+        if (!endDate || Number.isNaN(endDate.getTime())) {
+          eMsg = 'Please select a valid end time.';
+        } else if (endDate <= nowFloor) {
+          eMsg = 'End time cannot be in the past.';
+        } else if (startDate && !Number.isNaN(startDate.getTime()) && endDate <= startDate) {
+          eMsg = 'End time must be after start time.';
+        }
+      }
+
+      startInput.classList.toggle('is-invalid', Boolean(sMsg));
+      endInput.classList.toggle('is-invalid', Boolean(eMsg));
+      startErr.textContent = sMsg;
+      endErr.textContent = eMsg;
+
+      if (sMsg || eMsg) {
+        alertBox.textContent = sMsg || eMsg;
+        alertBox.style.display = 'block';
+        return false;
+      }
+      alertBox.style.display = 'none';
+      alertBox.textContent = '';
+      return true;
+    }
+
     function openAddShowtimeModal() {
       const modal = document.getElementById('showtimeModal');
       const form = document.getElementById('showtimeForm');
+      clearShowtimeDateErrors();
       document.getElementById('modalTitle').textContent = 'Add New Showtime';
       form.action = '/manager/showtimes/create';
 
@@ -332,19 +440,15 @@
       document.getElementById('modalStatus').value = 'ACTIVE';
       document.getElementById('modalBasePrice').value = '75000';
 
-      const now = new Date();
-      now.setHours(now.getHours() + 1, 0, 0, 0);
-      const tzOffset = now.getTimezoneOffset() * 60000;
-      const localISOTime = (new Date(now - tzOffset)).toISOString().slice(0, 16);
-      const currentMin = (new Date(Date.now() - tzOffset)).toISOString().slice(0, 16);
+      const nextHour = new Date();
+      nextHour.setHours(nextHour.getHours() + 1, 0, 0, 0);
+      const localISOTime = toShowtimeLocalISO(nextHour);
 
       const startInput = document.getElementById('modalStartAt');
       const endInput = document.getElementById('modalEndAt');
-      startInput.min = currentMin;
-      endInput.min = currentMin;
-
       startInput.value = localISOTime;
       endInput.value = '';
+      syncShowtimeMinConstraints();
 
       modal.showModal();
     }
@@ -352,6 +456,7 @@
     function openEditShowtimeModal(tr) {
       const modal = document.getElementById('showtimeModal');
       const form = document.getElementById('showtimeForm');
+      clearShowtimeDateErrors();
       const id = tr.getAttribute('data-id');
       const startAt = tr.getAttribute('data-start-at');
       const endAt = tr.getAttribute('data-end-at');
@@ -370,14 +475,8 @@
       document.getElementById('modalStatus').value = tr.getAttribute('data-status') || 'ACTIVE';
       document.getElementById('modalBasePrice').value = tr.getAttribute('data-base-price') || '75000';
 
-      const now = new Date();
-      const tzOffset = now.getTimezoneOffset() * 60000;
-      const currentMin = (new Date(now.getTime() - tzOffset)).toISOString().slice(0, 16);
-
       const startInput = document.getElementById('modalStartAt');
       const endInput = document.getElementById('modalEndAt');
-      startInput.min = currentMin;
-      endInput.min = currentMin;
 
       if (startAt) {
         startInput.value = startAt.slice(0, 16);
@@ -385,6 +484,7 @@
       if (endAt) {
         endInput.value = endAt.slice(0, 16);
       }
+      syncShowtimeMinConstraints();
 
       modal.showModal();
     }
@@ -412,42 +512,28 @@
       const selectedMovie = movieSelect.options[movieSelect.selectedIndex];
       const startAtVal = document.getElementById('modalStartAt').value;
 
-      if (startAtVal) {
-        document.getElementById('modalEndAt').min = startAtVal;
+      syncShowtimeMinConstraints();
+
+      if (selectedMovie && selectedMovie.hasAttribute('data-duration') && startAtVal) {
+        const durationMinutes = parseInt(selectedMovie.getAttribute('data-duration'), 10);
+        const startDate = new Date(startAtVal);
+        if (!isNaN(durationMinutes) && durationMinutes > 0 && !isNaN(startDate.getTime())) {
+          const totalMinutes = durationMinutes + 15;
+          const endDate = new Date(startDate.getTime() + totalMinutes * 60000);
+          document.getElementById('modalEndAt').value = toShowtimeLocalISO(endDate);
+        }
       }
-
-      if (!selectedMovie || !selectedMovie.hasAttribute('data-duration') || !startAtVal) {
-        return;
-      }
-
-      const durationMinutes = parseInt(selectedMovie.getAttribute('data-duration'), 10);
-      if (isNaN(durationMinutes) || durationMinutes <= 0) return;
-
-      const startDate = new Date(startAtVal);
-      if (isNaN(startDate.getTime())) return;
-
-      const totalMinutes = durationMinutes + 15;
-      const endDate = new Date(startDate.getTime() + totalMinutes * 60000);
-
-      const tzOffset = endDate.getTimezoneOffset() * 60000;
-      const localEndISO = (new Date(endDate - tzOffset)).toISOString().slice(0, 16);
-      document.getElementById('modalEndAt').value = localEndISO;
+      validateShowtimeDates();
     }
 
     // Client-side form validation before submitting
     const showtimeFormEl = document.getElementById('showtimeForm');
     if (showtimeFormEl) {
       showtimeFormEl.addEventListener('submit', function(e) {
-        const startAtVal = document.getElementById('modalStartAt').value;
-        const endAtVal = document.getElementById('modalEndAt').value;
-        if (startAtVal && new Date(startAtVal) < new Date()) {
+        if (!validateShowtimeDates()) {
           e.preventDefault();
-          alert('Start time cannot be in the past!');
-          return false;
-        }
-        if (startAtVal && endAtVal && new Date(endAtVal) <= new Date(startAtVal)) {
-          e.preventDefault();
-          alert('End time must be after start time!');
+          const firstInvalid = showtimeFormEl.querySelector('.admin-input.is-invalid');
+          if (firstInvalid) firstInvalid.focus();
           return false;
         }
       });

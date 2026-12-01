@@ -34,7 +34,7 @@ public class PayOsPayoutTransaction {
     private String providerReference;
 
     @Column(name = "payout_mode", nullable = false, length = 10)
-    private String payoutMode = "MOCK";
+    private String payoutMode = "LIVE";
 
     @Column(nullable = false)
     private Long amount;

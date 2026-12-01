@@ -10,7 +10,6 @@ import com.boxcinema.refund.service.PayOsPayoutService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -26,12 +25,6 @@ public class PaymentApiController {
 
     private final PayOsService payOsService;
     private final PayOsPayoutService payOsPayoutService;
-
-    @Value("${payos.collection.allow-simulate:false}")
-    private boolean allowSimulate;
-
-    @Value("${payos.collection.mode:MOCK}")
-    private String collectionMode = "MOCK";
 
     public PaymentApiController(PayOsService payOsService) {
         this(payOsService, null);
@@ -143,22 +136,5 @@ public class PaymentApiController {
         if (value == null) return "null";
         String clean = value.replace("\r", "").replace("\n", "").replaceAll("[\\p{Cntrl}]", "").trim();
         return clean.length() > 100 ? clean.substring(0, 100) : clean;
-    }
-
-    @PostMapping("/payos/simulate-payment/{orderCode}")
-    public ResponseEntity<Map<String, Object>> simulatePayment(@PathVariable Long orderCode) {
-        if (!allowSimulate || "LIVE".equalsIgnoreCase(collectionMode)) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
-                    "success", false,
-                    "errorCode", "SIMULATE_DISABLED",
-                    "message", "Simulated payment endpoint is disabled."
-            ));
-        }
-        log.info("Simulating PayOS payment success for orderCode={}", orderCode);
-        payOsService.simulatePayment(orderCode);
-        return ResponseEntity.ok(Map.of(
-                "success", true,
-                "message", "Payment simulated successfully for orderCode " + orderCode
-        ));
     }
 }

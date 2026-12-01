@@ -20,6 +20,9 @@ public interface PromotionRepository extends JpaRepository<Promotion, Long> {
 
     List<Promotion> findByCinema_CinemaIdOrderByPromotionIdDesc(Long cinemaId);
 
+    @Query("SELECT p FROM Promotion p LEFT JOIN FETCH p.cinema ORDER BY p.promotionId DESC")
+    List<Promotion> findAllWithCinemaOrderByPromotionIdDesc();
+
     boolean existsByVoucherCodeIgnoreCase(String voucherCode);
 
     boolean existsByVoucherCodeIgnoreCaseAndPromotionIdNot(String voucherCode, Long promotionId);
@@ -90,4 +93,16 @@ public interface PromotionRepository extends JpaRepository<Promotion, Long> {
                    "AND b.booking_status NOT IN ('CANCELLED', 'EXPIRED') AND b.booking_id <> :excludeBookingId", nativeQuery = true)
     long countTotalUsageExcludingBooking(@Param("promotionId") Long promotionId,
                                          @Param("excludeBookingId") Long excludeBookingId);
+
+    /** Count all bookings (any status) referencing this promotion to guard FK constraints on delete. */
+    @Query(value = "SELECT COUNT(*) FROM bookings b WHERE b.promotion_id = :promotionId", nativeQuery = true)
+    long countAllBookingReferences(@Param("promotionId") Long promotionId);
+
+    /** Count order voucher redemption rows referencing this promotion. */
+    @Query(value = "SELECT COUNT(*) FROM order_voucher_redemptions r WHERE r.promotion_id = :promotionId", nativeQuery = true)
+    long countRedemptionReferences(@Param("promotionId") Long promotionId);
+
+    /** Count voucher recovery rows referencing this promotion as old or new promotion. */
+    @Query(value = "SELECT COUNT(*) FROM voucher_recoveries vr WHERE vr.old_promotion_id = :promotionId OR vr.new_promotion_id = :promotionId", nativeQuery = true)
+    long countVoucherRecoveryReferences(@Param("promotionId") Long promotionId);
 }

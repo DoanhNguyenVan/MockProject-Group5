@@ -1205,7 +1205,6 @@ class PayOsCollectionFullAuditIntegrationTest {
             @Override public void processWebhook(PayOsWebhookPayloadDto payload) {
                 throw new RuntimeException("SENSITIVE_DB_HOST_LEAK_192.168.1.50");
             }
-            @Override public void simulatePayment(Long orderCode) {}
         });
         ResponseEntity<Map<String, Object>> errResp = isolatedController.handlePayOsWebhook(new PayOsWebhookPayloadDto());
         assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, errResp.getStatusCode());

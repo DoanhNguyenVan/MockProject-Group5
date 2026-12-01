@@ -871,9 +871,6 @@
         <div id="payOsBankInfo" class="small text-secondary"></div>
         <div class="small text-warning mt-2">Auto-checking payment status every 2 seconds...</div>
       </div>
-      <button type="button" id="btnSimulatePayOs" class="btn btn-success w-100 fw-bold btn-sm mb-2">
-        ✓ Confirm Transfer Received (Simulate / Demo)
-      </button>
       <button type="button" id="btnCancelPayOs" class="btn btn-outline-danger w-100 btn-sm">
         Cancel &amp; Release Seats (Switch Payment Method)
       </button>
@@ -1036,7 +1033,6 @@
       el('lookupSearchBtn').addEventListener('click', loadLookup);
       el('lookupQuery').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadLookup(); });
       el('shiftDateInput').addEventListener('change', loadShiftSummary);
-      el('btnSimulatePayOs').addEventListener('click', simulatePayOsReceived);
       el('btnCancelPayOs').addEventListener('click', cancelPendingPayOs);
       el('btnCloseQrModal').addEventListener('click', closeQrModal);
       document.querySelectorAll('#foodFilterGroup button[data-food-filter]').forEach(btn => {
@@ -2124,14 +2120,6 @@
       const h = { ...extra };
       if (token) h[header] = token;
       return h;
-    }
-
-    async function simulatePayOsReceived() {
-      if (!pendingPayOs?.orderCode) return;
-      await fetch(`/api/payments/payos/simulate-payment/${pendingPayOs.orderCode}`, {
-        method: 'POST',
-        headers: csrfHeaders()
-      });
     }
 
     async function cancelPendingPayOs() {

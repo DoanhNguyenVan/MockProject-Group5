@@ -242,8 +242,12 @@ public class AdminShowtimeServiceImpl implements AdminShowtimeService {
         if (!request.getEndAt().isAfter(request.getStartAt())) {
             throw new IllegalArgumentException("End time must be after start time!");
         }
-        if (request.getStartAt().isBefore(LocalDateTime.now())) {
+        LocalDateTime now = LocalDateTime.now();
+        if (request.getStartAt().isBefore(now)) {
             throw new IllegalArgumentException("Start time cannot be in the past!");
+        }
+        if (!request.getEndAt().isAfter(now)) {
+            throw new IllegalArgumentException("End time cannot be in the past!");
         }
     }
 }

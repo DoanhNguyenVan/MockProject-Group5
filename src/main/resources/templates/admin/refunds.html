@@ -14,12 +14,12 @@
               <h1>Quản lý Hoàn tiền &amp; Duyệt chi PayOS Payout</h1>
               <p>Kiểm tra sàng lọc 2 bước, hạn mức đặt chỗ nguyên tử, kháng nghị hoàn tiền, bảo đảm 100% phí nhận và đối soát PayOS Payout theo thời gian thực.</p>
             </div>
-            <span id="opsPayoutPreflightBadge" class="badge bg-secondary py-2 px-3">LIVE_PAYOUT_ENABLED: FALSE • Mode: MOCK</span>
+            <span id="opsPayoutPreflightBadge" class="badge bg-danger py-2 px-3">LIVE_PAYOUT_ENABLED: TRUE • Mode: LIVE</span>
           </div>
         </div>
 
-        <!-- LIVE PAYOUT CONTROL (Admin only, real money) -->
-        <div id="livePayoutPanel" class="card bg-dark border-danger p-3 mb-3">
+        <!-- LIVE PAYOUT CONTROL (hidden unless LIVE_PAYOUT_REQUIRE_TYPED_GATE=true) -->
+        <div id="livePayoutPanel" class="card bg-dark border-danger p-3 mb-3 d-none">
           <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
             <span class="fw-semibold text-danger small">LIVE PAYOUT CONTROL — REAL MONEY (ADMIN ONLY)</span>
             <span id="liveModeBadge" class="badge bg-secondary py-2 px-3">DISABLED</span>
@@ -459,7 +459,7 @@
           <div class="card bg-dark border-danger mx-auto p-4" style="max-width:860px;">
             <h5 id="confirmModalTitle" class="text-white mb-2">Xác nhận duyệt chuyển tiền PayOS Payout</h5>
             <div id="confirmPreflightBanner" class="alert alert-info py-2 small mb-2">
-              Chế độ: <strong>LIVE_PAYOUT_ENABLED=FALSE (MOCK)</strong> • Cam kết khách hàng nhận <strong>100% số tiền hoàn được duyệt</strong> (Không khấu trừ phí người nhận).
+              Chế độ: <strong>LIVE_PAYOUT_ENABLED=TRUE (LIVE)</strong> • Cam kết khách hàng nhận <strong>100% số tiền hoàn được duyệt</strong> (Không khấu trừ phí người nhận).
             </div>
             <div class="alert alert-warning py-2 small mb-3">
               Kiểm tra kỹ danh sách người nhận, ngân hàng, tài khoản đã che, mô tả chuyển khoản, đánh giá phí và tổng số tiền trước khi xác nhận. Mỗi yêu cầu sẽ tạo <strong>01 lệnh Payout độc lập</strong> kèm Idempotency Key riêng.

@@ -52,8 +52,9 @@ public class LivePayoutWorkflowService {
         boolean envOk = payOsPayoutService.isLivePayoutEnabled() && "LIVE".equals(payOsPayoutService.getMode());
         out.put("environmentPermitsLive", envOk);
         out.put("effectiveMode", envOk && gate.isAdminLiveEnabled() ? "LIVE" : "DISABLED");
+        out.put("typedGateEnforced", payOsPayoutService.isAdminLiveGateEnforced());
         out.put("requiredConfirmationPhrase", LivePayoutGate.CONFIRM_PHRASE);
-        out.put("batchPayoutAllowedInLive", false);
+        out.put("batchPayoutAllowedInLive", !payOsPayoutService.isAdminLiveGateEnforced());
         return out;
     }
 

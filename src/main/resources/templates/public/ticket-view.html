@@ -630,7 +630,6 @@
           <div class="small text-secondary mt-1">Transfer Memo: <strong id="counterPayOsMemo" class="text-white font-monospace">—</strong></div>
           <div class="small text-warning mt-2">Auto-checking payment status every 2 seconds...</div>
         </div>
-        <button type="button" id="btnSimulateAddonPayOs" class="btn btn-success w-100 fw-bold btn-sm mb-2">Confirm Transfer Received</button>
         <button type="button" id="btnCancelAddonPayOs" class="btn btn-outline-danger w-100 btn-sm">Cancel &amp; Switch Payment Method</button>
       </div>
     </div>
@@ -968,14 +967,6 @@
         } finally {
           submitBtn.disabled = false;
         }
-      });
-
-      document.getElementById('btnSimulateAddonPayOs')?.addEventListener('click', async () => {
-        if (!pendingAddonPayOs?.orderCode) return;
-        await fetch(`/api/payments/payos/simulate-payment/${pendingAddonPayOs.orderCode}`, {
-          method: 'POST',
-          headers: csrfHeaders()
-        });
       });
 
       document.getElementById('btnCancelAddonPayOs')?.addEventListener('click', async () => {

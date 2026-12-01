@@ -324,7 +324,7 @@ class Stage3PayOsPayoutAdapterAndFeePolicyTest {
 
         // --- Scenario 3: NO_FEE (allowed, fee = 0, customer receives 100% = 95,000 VND) ---
         payOsPayoutProviderAdapter.resetOverridesForTesting();
-        payOsPayoutProviderAdapter.setMockFeePolicyOverride(PayoutFeeClassification.NO_FEE);
+        payOsPayoutProviderAdapter.setLiveFeePolicyOverride(PayoutFeeClassification.NO_FEE);
         providerPostCalls.set(0);
         long rrNoFee = createAndApproveStage1(st, customer2, 95_000L, "0987000003");
         mockMvc.perform(post("/api/admin/refunds/" + rrNoFee + "/payout/approve").with(csrf()).with(authOf(admin1))
@@ -341,17 +341,17 @@ class Stage3PayOsPayoutAdapterAndFeePolicyTest {
         // --- Blocked Scenarios 2, 4, 5, 6, 7, 8: MUST transition to PAYOUT_BLOCKED, retain RESERVED, NEVER call provider ---
         // Scenario 2: RECIPIENT_DEDUCTED
         payOsPayoutProviderAdapter.resetOverridesForTesting();
-        payOsPayoutProviderAdapter.setMockFeePolicyOverride(PayoutFeeClassification.RECIPIENT_DEDUCTED);
+        payOsPayoutProviderAdapter.setLiveFeePolicyOverride(PayoutFeeClassification.RECIPIENT_DEDUCTED);
         assertBlockedScenarioNeverSubmits(st, 80_000L, "0987000002", "RECIPIENT_DEDUCTED", providerPostCalls);
 
         // Scenario 4: UNKNOWN
         payOsPayoutProviderAdapter.resetOverridesForTesting();
-        payOsPayoutProviderAdapter.setMockFeePolicyOverride(PayoutFeeClassification.UNKNOWN);
+        payOsPayoutProviderAdapter.setLiveFeePolicyOverride(PayoutFeeClassification.UNKNOWN);
         assertBlockedScenarioNeverSubmits(st, 80_000L, "0987000004", "UNKNOWN", providerPostCalls);
 
         // Scenario 5a: UNVERIFIED via explicit override
         payOsPayoutProviderAdapter.resetOverridesForTesting();
-        payOsPayoutProviderAdapter.setMockFeePolicyOverride(PayoutFeeClassification.UNVERIFIED);
+        payOsPayoutProviderAdapter.setLiveFeePolicyOverride(PayoutFeeClassification.UNVERIFIED);
         assertBlockedScenarioNeverSubmits(st, 80_000L, "0987000005", "UNVERIFIED", providerPostCalls);
 
         // Scenario 5b: Default LIVE policy is UNVERIFIED (even with LIVE_PAYOUT_ENABLED=true + distinct dummy creds!)
@@ -806,7 +806,7 @@ class Stage3PayOsPayoutAdapterAndFeePolicyTest {
         // 2. Bulk execution where ALL items are blocked by fee policy -> overallStatus = ALL_BLOCKED (never fake ALL_SUCCEEDED!)
         long rrAllBlock2 = createAndApproveStage1(st, customer2, 90_000L, "0987555002");
         payOsPayoutProviderAdapter.resetOverridesForTesting();
-        payOsPayoutProviderAdapter.setMockFeePolicyOverride(PayoutFeeClassification.RECIPIENT_DEDUCTED);
+        payOsPayoutProviderAdapter.setLiveFeePolicyOverride(PayoutFeeClassification.RECIPIENT_DEDUCTED);
 
         mockMvc.perform(post("/api/admin/refunds/payout/batch-approve").with(csrf()).with(authOf(admin1))
                         .contentType(MediaType.APPLICATION_JSON)

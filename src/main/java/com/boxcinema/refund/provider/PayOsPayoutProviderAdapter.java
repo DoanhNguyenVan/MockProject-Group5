@@ -22,8 +22,7 @@ import java.util.*;
  * Official PayOS Payout v1 provider adapter:
  * - PayOS Collection VietQR (/v2/payment-requests) does not support automated original-payment reversal;
  *   refunds must fall back to BANK_PAYOUT via PayOS Payout v1 (/v1/payouts).
- * - Implements transfer fee assessment with fail-closed LIVE default (UNVERIFIED -> PAYOUT_BLOCKED)
- *   and MOCK default (SENDER_PAYS) plus clean test override seams for all 8 fee scenarios.
+ * - Implements transfer fee assessment with fail-closed LIVE default (UNVERIFIED -> PAYOUT_BLOCKED).
  * - Supports POST /v1/payouts/estimate-credit with official x-signature request header.
  */
 @Component
@@ -34,8 +33,8 @@ public class PayOsPayoutProviderAdapter implements PayoutProviderAdapter {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final RestTemplate restTemplate;
 
-    @Value("${payos.payout.mode:MOCK}")
-    private String mode = "MOCK";
+    @Value("${payos.payout.mode:LIVE}")
+    private String mode = "LIVE";
 
     @Value("${payos.payout.base-url:https://api-merchant.payos.vn}")
     private String baseUrl = "https://api-merchant.payos.vn";
@@ -49,14 +48,8 @@ public class PayOsPayoutProviderAdapter implements PayoutProviderAdapter {
     @Value("${payos.payout.checksum-key:}")
     private String checksumKey = "";
 
-    @Value("${payos.payout.mock-fee-policy:SENDER_PAYS}")
-    private String mockFeePolicy = "SENDER_PAYS";
-
     @Value("${payos.payout.live-fee-policy:UNVERIFIED}")
     private String liveFeePolicy = "UNVERIFIED";
-
-    @Value("${payos.payout.mock-estimated-fee-vnd:0}")
-    private long mockEstimatedFeeVnd = 0L;
 
     @FunctionalInterface
     public interface FeeAssessmentSupplier {
@@ -69,7 +62,6 @@ public class PayOsPayoutProviderAdapter implements PayoutProviderAdapter {
     }
 
     private volatile FeeAssessmentSupplier customFeeAssessmentSupplier;
-    private volatile PayoutFeeClassification mockFeePolicyOverride;
     private volatile PayoutFeeClassification liveFeePolicyOverride;
     private volatile EstimateCreditTransport customEstimateCreditTransport;
 
@@ -88,10 +80,6 @@ public class PayOsPayoutProviderAdapter implements PayoutProviderAdapter {
         this.customFeeAssessmentSupplier = null;
     }
 
-    public void setMockFeePolicyOverride(PayoutFeeClassification override) {
-        this.mockFeePolicyOverride = override;
-    }
-
     public void setLiveFeePolicyOverride(PayoutFeeClassification override) {
         this.liveFeePolicyOverride = override;
     }
@@ -102,28 +90,20 @@ public class PayOsPayoutProviderAdapter implements PayoutProviderAdapter {
 
     public void resetOverridesForTesting() {
         this.customFeeAssessmentSupplier = null;
-        this.mockFeePolicyOverride = null;
         this.liveFeePolicyOverride = null;
         this.customEstimateCreditTransport = null;
     }
 
     public boolean hasExplicitFeeOverride() {
         return customFeeAssessmentSupplier != null
-                || mockFeePolicyOverride != null
                 || liveFeePolicyOverride != null;
     }
 
     public PayoutFeeClassification resolveConfiguredPolicy(boolean liveMode) {
-        if (liveMode) {
-            if (liveFeePolicyOverride != null) {
-                return liveFeePolicyOverride;
-            }
-            return PayoutFeeClassification.fromStringOrUnverified(liveFeePolicy);
+        if (liveFeePolicyOverride != null) {
+            return liveFeePolicyOverride;
         }
-        if (mockFeePolicyOverride != null) {
-            return mockFeePolicyOverride;
-        }
-        return PayoutFeeClassification.fromStringOrUnverified(mockFeePolicy);
+        return PayoutFeeClassification.fromStringOrUnverified(liveFeePolicy);
     }
 
     @Override
@@ -177,17 +157,12 @@ public class PayOsPayoutProviderAdapter implements PayoutProviderAdapter {
     private PayoutFeeAssessment assessByConfiguredPolicy(long approvedAmountVnd, boolean liveMode) {
         PayoutFeeClassification cls = resolveConfiguredPolicy(liveMode);
         return switch (cls) {
-            case SENDER_PAYS -> {
-                long fee = liveMode ? 0L : Math.max(0L, mockEstimatedFeeVnd);
-                yield PayoutFeeAssessment.senderPays(
-                        PROVIDER_PAYOS,
-                        approvedAmountVnd,
-                        fee,
-                        liveMode
-                                ? "Verified LIVE PayOS Payout sender-paid transfer fee policy: cinema bears fees, customer receives 100%."
-                                : "MOCK PayOS Payout sender-paid transfer fee policy: cinema bears fees, customer receives 100%."
-                );
-            }
+            case SENDER_PAYS -> PayoutFeeAssessment.senderPays(
+                    PROVIDER_PAYOS,
+                    approvedAmountVnd,
+                    0L,
+                    "Verified LIVE PayOS Payout sender-paid transfer fee policy: cinema bears fees, customer receives 100%."
+            );
             case NO_FEE -> PayoutFeeAssessment.noFee(
                     PROVIDER_PAYOS,
                     approvedAmountVnd,
@@ -196,7 +171,7 @@ public class PayOsPayoutProviderAdapter implements PayoutProviderAdapter {
             case RECIPIENT_DEDUCTED -> PayoutFeeAssessment.recipientDeducted(
                     PROVIDER_PAYOS,
                     approvedAmountVnd,
-                    Math.max(1100L, mockEstimatedFeeVnd),
+                    1100L,
                     "Transfer fee is deducted from recipient; violates 100% customer refund guarantee."
             );
             case UNVERIFIED -> PayoutFeeAssessment.blocked(
@@ -227,11 +202,6 @@ public class PayOsPayoutProviderAdapter implements PayoutProviderAdapter {
             String toBin,
             String toAccountNumberPlain,
             List<String> category) {
-        boolean isLive = "LIVE".equalsIgnoreCase(trimSafe(mode));
-        if (!isLive && customEstimateCreditTransport == null) {
-            return Math.max(0L, mockEstimatedFeeVnd);
-        }
-
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("referenceId", referenceId);
         item.put("amount", amountVnd);
@@ -245,9 +215,7 @@ public class PayOsPayoutProviderAdapter implements PayoutProviderAdapter {
         payload.put("validateDestination", false);
         payload.put("payouts", List.of(item));
 
-        String signingKey = !trimSafe(checksumKey).isEmpty()
-                ? trimSafe(checksumKey)
-                : (isLive ? "" : "MOCK_PAYOUT_CHECKSUM_KEY");
+        String signingKey = trimSafe(checksumKey);
         if (signingKey.isEmpty()) {
             throw new IllegalStateException("PAYOS_PAYOUT_CHECKSUM_KEY is required to sign /v1/payouts/estimate-credit.");
         }
@@ -317,10 +285,7 @@ public class PayOsPayoutProviderAdapter implements PayoutProviderAdapter {
                 ? command.category()
                 : List.of("refund"));
 
-        boolean isLive = "LIVE".equalsIgnoreCase(trimSafe(mode));
-        String signingKey = !trimSafe(checksumKey).isEmpty()
-                ? trimSafe(checksumKey)
-                : (isLive ? "" : "MOCK_PAYOUT_CHECKSUM_KEY");
+        String signingKey = trimSafe(checksumKey);
         if (signingKey.isEmpty()) {
             throw new IllegalStateException("PAYOS_PAYOUT_CHECKSUM_KEY is required in LIVE mode.");
         }

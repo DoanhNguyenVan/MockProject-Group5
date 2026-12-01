@@ -13,18 +13,16 @@ spring.datasource.username=root
 spring.datasource.password=123456
 
 # PayOS Collection Gateway (Thu tiền) - keep strictly separate from Payout!
-# Safe default keeps LIVE locked until PAYOS_COLLECTION_MODE=LIVE is explicitly set.
-payos.collection.mode=MOCK
-payos.collection.allow-simulate=false
+payos.collection.mode=LIVE
 payos.client-id=YOUR_PAYOS_COLLECTION_CLIENT_ID
 payos.api-key=YOUR_PAYOS_COLLECTION_API_KEY
 payos.checksum-key=YOUR_PAYOS_COLLECTION_CHECKSUM_KEY
 payos.base-url=https://api-merchant.payos.vn
-payos.return-url=http://localhost:8080/booking/buy-tickets
-payos.cancel-url=http://localhost:8080/booking/buy-tickets
+payos.return-url=https://your-domain.example/booking/buy-tickets
+payos.cancel-url=https://your-domain.example/booking/buy-tickets
 
 # PayOS Payout Gateway (Chi tiền / Hoàn tiền) - MUST use separate Payout channel credentials!
-payos.payout.mode=MOCK
+payos.payout.mode=LIVE
 payos.payout.base-url=https://api-merchant.payos.vn
 payos.payout.client-id=YOUR_PAYOS_PAYOUT_CLIENT_ID
 payos.payout.api-key=YOUR_PAYOS_PAYOUT_API_KEY

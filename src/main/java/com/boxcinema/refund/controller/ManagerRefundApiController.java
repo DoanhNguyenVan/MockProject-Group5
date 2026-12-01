@@ -189,7 +189,7 @@ public class ManagerRefundApiController {
     @GetMapping("/payouts/preflight-status")
     public ResponseEntity<Map<String, Object>> getPayoutPreflightStatus() {
         if (payOsPayoutService == null) {
-            return ResponseEntity.ok(Map.of("livePayoutEnabled", false, "payoutMode", "MOCK"));
+            return ResponseEntity.ok(Map.of("livePayoutEnabled", false, "payoutMode", "LIVE"));
         }
         return ResponseEntity.ok(payOsPayoutService.getPayoutPreflightStatus());
     }

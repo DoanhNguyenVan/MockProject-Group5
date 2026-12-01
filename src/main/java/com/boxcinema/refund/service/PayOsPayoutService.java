@@ -56,7 +56,7 @@ import java.util.*;
  * Automated PayOS Payout (v1/payouts) service.
  * Executes in 3 distinct steps (NO HTTP call inside DB transaction):
  *   Tx1 -> lock Booking -> RefundRequest, persist PENDING payout row with unique referenceId & idempotencyKey
- *   HTTP -> call PayOS (or simulate in MOCK mode using real x-signature calculation)
+ *   HTTP -> call PayOS Payout v1 API using x-signature calculation
  *   Tx2 -> record SUCCEEDED / PROCESSING (including UNKNOWN_OUTCOME) / FAILED + enqueue email if SUCCEEDED
  */
 @Service
@@ -89,7 +89,7 @@ public class PayOsPayoutService {
         this.refundLimitService = refundLimitService;
     }
 
-    @Value("${payos.payout.mode:MOCK}")
+    @Value("${payos.payout.mode:LIVE}")
     private String mode;
 
     @Value("${payos.payout.base-url:https://api-merchant.payos.vn}")
@@ -128,6 +128,9 @@ public class PayOsPayoutService {
     @Value("${app.refund.live-payout-enabled:false}")
     private boolean livePayoutEnabled = false;
 
+    @Value("${app.refund.live-payout-require-typed-gate:false}")
+    private boolean requireAdminLiveGate = false;
+
     @Autowired(required = false)
     private PayOsPayoutProviderAdapter payoutProviderAdapter;
 
@@ -153,9 +156,10 @@ public class PayOsPayoutService {
         this.enforceAdminGateWithCustomTransport = enforce;
     }
 
-    /** True when real LIVE dispatch is configured and the Admin runtime gate applies (always in production). */
+    /** True when real LIVE dispatch is configured and the optional typed-phrase Admin runtime gate is explicitly enabled. */
     public boolean isAdminLiveGateEnforced() {
         return "LIVE".equals(getMode())
+                && (requireAdminLiveGate || enforceAdminGateWithCustomTransport)
                 && (customTransportExecutor == null || enforceAdminGateWithCustomTransport);
     }
 
@@ -237,13 +241,17 @@ public class PayOsPayoutService {
         out.put("feePolicyGuaranteesFullReceipt", policy.allowsGuaranteedFullReceipt());
         out.put("credentialsConfigured", credsConfigured);
         out.put("credentialsDistinct", credsDistinct);
-        out.put("liveDispatchReady", isLive && livePayoutEnabled && credsConfigured && credsDistinct && policy.allowsGuaranteedFullReceipt());
+        boolean liveDispatchReady = isLive && livePayoutEnabled && credsConfigured && credsDistinct && policy.allowsGuaranteedFullReceipt();
+        out.put("liveDispatchReady", liveDispatchReady);
         boolean adminLive = livePayoutGate != null && livePayoutGate.isAdminLiveEnabled();
         boolean maxSet = livePayoutGate != null && livePayoutGate.getMaxTestAmountVnd() != null;
+        boolean gateEnforced = isAdminLiveGateEnforced();
+        out.put("typedGateEnforced", gateEnforced);
         out.put("adminLiveEnabled", adminLive);
         out.put("maxTestAmountConfigured", maxSet);
-        out.put("liveExecutionReady", isLive && livePayoutEnabled && credsConfigured && credsDistinct
-                && policy.allowsGuaranteedFullReceipt() && adminLive && maxSet);
+        out.put("liveExecutionReady", gateEnforced
+                ? (liveDispatchReady && adminLive && maxSet)
+                : liveDispatchReady);
         return out;
     }
 
@@ -322,7 +330,7 @@ public class PayOsPayoutService {
     }
 
     public String getMode() {
-        return trimSafe(mode).isEmpty() ? "MOCK" : trimSafe(mode).toUpperCase(Locale.ROOT);
+        return trimSafe(mode).isEmpty() ? "LIVE" : trimSafe(mode).toUpperCase(Locale.ROOT);
     }
 
     private RestTemplate buildRestTemplate(int connectMs, int readMs) {
@@ -356,12 +364,7 @@ public class PayOsPayoutService {
             return prep.existingTx();
         }
 
-        HttpOutcome outcome;
-        if ("MOCK".equalsIgnoreCase(trimSafe(mode)) && customTransportExecutor == null) {
-            outcome = executeMockPayout(prep.payloadMap(), prep.referenceId());
-        } else {
-            outcome = executeHttpPost(prep.payloadMap(), prep.idempotencyKey(), prep.signature());
-        }
+        HttpOutcome outcome = executeHttpPost(prep.payloadMap(), prep.idempotencyKey(), prep.signature());
 
         return txTemplate.execute(status -> finalizeOutcomeTx2(prep.txId(), refundRequestId, bookingId, outcome, actorUserId));
     }
@@ -402,41 +405,22 @@ public class PayOsPayoutService {
             return snap != null ? snap.tx() : null;
         }
 
-        HttpOutcome outcome;
-        if ("MOCK".equalsIgnoreCase(trimSafe(mode)) && customTransportExecutor == null) {
-            outcome = executeMockGet(snap.payosPayoutId(), snap.referenceId(), snap.tx().getAmount(), snap.tx().getToBin());
-        } else {
-            String effectiveBase = effectiveBaseUrl();
-            String url = !isBlank(snap.payosPayoutId())
-                    ? effectiveBase + "/v1/payouts/" + encodeUrlSegment(snap.payosPayoutId())
-                    : effectiveBase + "/v1/payouts?referenceId=" + encodeQueryParam(snap.referenceId()) + "&limit=10&offset=0";
-            outcome = executeHttpGet(url);
-        }
+        String effectiveBase = effectiveBaseUrl();
+        String url = !isBlank(snap.payosPayoutId())
+                ? effectiveBase + "/v1/payouts/" + encodeUrlSegment(snap.payosPayoutId())
+                : effectiveBase + "/v1/payouts?referenceId=" + encodeQueryParam(snap.referenceId()) + "&limit=10&offset=0";
+        HttpOutcome outcome = executeHttpGet(url);
 
         return txTemplate.execute(status -> applyReconcileOutcomeTx(refundRequestId, bookingId, payoutTxId, snap.referenceId(), outcome, actorUserId, effectiveTrigger));
     }
 
     /**
      * Checks PayOS Payout Account Balance (GET /v1/payouts-account/balance).
-     * Never hits external PayOS when MOCK mode & no test transport is installed.
      */
     public PayoutAccountBalanceDto fetchPayoutAccountBalance() {
         PayoutAccountBalanceDto dto = new PayoutAccountBalanceDto();
         dto.setMode(getMode());
         dto.setCheckedAt(LocalDateTime.now());
-
-        if ("MOCK".equalsIgnoreCase(trimSafe(mode)) && customTransportExecutor == null) {
-            dto.setLiveVerified(false);
-            dto.setHttpStatus(200);
-            dto.setResponseCode("00");
-            dto.setResponseDesc("MOCK mode balance check (PayOS LIVE not called)");
-            dto.setAccountNumberMasked("******MOCK");
-            dto.setAccountName("BOX CINEMA MOCK PAYOUT");
-            dto.setCurrency("VND");
-            dto.setBalance("100000000");
-            dto.setMessage("MOCK mode active — balance simulated locally.");
-            return dto;
-        }
 
         String url = effectiveBaseUrl() + "/v1/payouts-account/balance";
         HttpOutcome outcome = executeBalanceGet(url);
@@ -490,26 +474,6 @@ public class PayOsPayoutService {
             String fromDateIso, String toDateIso, int limit, int offset) {
         int safeLimit = Math.min(Math.max(1, limit), 50);
         int safeOffset = Math.max(0, offset);
-
-        if ("MOCK".equalsIgnoreCase(trimSafe(mode)) && customTransportExecutor == null) {
-            List<PayOsPayoutTransaction> items = !isBlank(referenceId)
-                    ? payoutRepository.findByReferenceId(referenceId.trim()).map(List::of).orElse(List.of())
-                    : payoutRepository.findAll().stream()
-                            .sorted(Comparator.comparing(PayOsPayoutTransaction::getInitiatedAt).reversed())
-                            .limit(safeLimit)
-                            .toList();
-            List<Map<String, Object>> mockPayouts = new ArrayList<>();
-            for (PayOsPayoutTransaction tx : items) {
-                Map<String, Object> row = new LinkedHashMap<>();
-                row.put("id", tx.getPayosPayoutId() != null ? tx.getPayosPayoutId() : ("MOCK-PO-" + tx.getReferenceId()));
-                row.put("referenceId", tx.getReferenceId());
-                row.put("approvalState", tx.getApprovalState() != null ? tx.getApprovalState() : tx.getStatus());
-                row.put("amount", tx.getAmount());
-                row.put("status", tx.getStatus());
-                mockPayouts.add(row);
-            }
-            return Map.of("mode", "MOCK", "code", "00", "desc", "MOCK remote payout listing", "payouts", mockPayouts);
-        }
 
         StringBuilder url = new StringBuilder(effectiveBaseUrl())
                 .append("/v1/payouts?limit=").append(safeLimit)
@@ -1173,10 +1137,9 @@ public class PayOsPayoutService {
             return new PrepareResult(true, null, null, null, null, null, null, null);
         }
 
-        // Admin runtime gate: a NEW real POST /v1/payouts requires the Admin LIVE switch, a configured maximum
-        // test amount and a single-use per-refund authorization granted by the typed-confirmation workflow.
-        // Production never injects a custom transport, so this is always enforced for real LIVE dispatch.
-        if (enforceStrictLive && (customTransportExecutor == null || enforceAdminGateWithCustomTransport)) {
+        // Optional Admin runtime gate: only enforced when app.refund.live-payout-require-typed-gate=true
+        // (or explicitly enabled in tests). By default, standard 2-step Manager + Admin approval dispatches directly.
+        if (enforceStrictLive && isAdminLiveGateEnforced()) {
             if (livePayoutGate == null) {
                 throw new BusinessException(HttpStatus.CONFLICT, "LIVE_ADMIN_GATE_UNAVAILABLE",
                         "Admin live payout gate is unavailable; live dispatch is blocked (fail-closed).");
@@ -1200,9 +1163,7 @@ public class PayOsPayoutService {
         payload.put("toAccountNumber", plainAccount);
         payload.put("category", List.of("refund"));
 
-        String signingKey = !isBlank(trimSafe(checksumKey))
-                ? trimSafe(checksumKey)
-                : (isLive ? "" : "MOCK_PAYOUT_CHECKSUM_KEY");
+        String signingKey = trimSafe(checksumKey);
         if (isBlank(signingKey)) {
             throw new IllegalStateException("PAYOS_PAYOUT_CHECKSUM_KEY is required in LIVE mode.");
         }
@@ -1213,7 +1174,7 @@ public class PayOsPayoutService {
         tx.setReferenceId(referenceId);
         tx.setBatchCode(batchCode);
         tx.setIdempotencyKey(idempotencyKey);
-        tx.setPayoutMode("LIVE".equalsIgnoreCase(trimSafe(mode)) ? "LIVE" : "MOCK");
+        tx.setPayoutMode("LIVE");
         tx.setAmount(amountVnd);
         tx.setDescription(description);
         tx.setToBin(req.getToBin().trim());
@@ -1299,70 +1260,6 @@ public class PayOsPayoutService {
                     ex.getResponseHeaders() != null ? ex.getResponseHeaders().getFirst("x-signature") : null, false, ex.getStatusText());
         } catch (Exception ex) {
             return new HttpOutcome(500, null, null, true, "Unexpected payout GET error: " + ex.getClass().getSimpleName());
-        }
-    }
-
-    private HttpOutcome executeMockPayout(Map<String, Object> payload, String referenceId) {
-        try {
-            Map<String, Object> txn = new LinkedHashMap<>();
-            txn.put("id", "mock_txn_" + UUID.randomUUID().toString().substring(0, 8));
-            txn.put("referenceId", referenceId);
-            txn.put("amount", payload.get("amount"));
-            txn.put("description", payload.get("description"));
-            txn.put("toBin", payload.get("toBin"));
-            txn.put("toAccountNumber", payload.get("toAccountNumber"));
-            txn.put("toAccountName", "MOCK RECIPIENT");
-            txn.put("reference", "FT-MOCK-" + System.currentTimeMillis());
-            txn.put("transactionDatetime", LocalDateTime.now().toString());
-            txn.put("errorMessage", null);
-            txn.put("errorCode", null);
-            txn.put("state", "SUCCEEDED");
-
-            Map<String, Object> data = new LinkedHashMap<>();
-            data.put("id", "MOCK-PO-" + referenceId);
-            data.put("referenceId", referenceId);
-            data.put("transactions", List.of(txn));
-            data.put("category", List.of("refund"));
-            data.put("approvalState", "COMPLETED");
-            data.put("createdAt", LocalDateTime.now().toString());
-
-            String key = !isBlank(trimSafe(checksumKey)) ? trimSafe(checksumKey) : "MOCK_PAYOUT_CHECKSUM_KEY";
-            String sig = PayOsPayoutSignatureUtil.signPayload(data, key);
-
-            Map<String, Object> envelope = new LinkedHashMap<>();
-            envelope.put("code", "00");
-            envelope.put("desc", "success");
-            envelope.put("data", data);
-            return new HttpOutcome(200, objectMapper.writeValueAsString(envelope), sig, false, null);
-        } catch (Exception e) {
-            return new HttpOutcome(500, null, null, true, e.getMessage());
-        }
-    }
-
-    private HttpOutcome executeMockGet(String payoutId, String referenceId, Long amount, String toBin) {
-        try {
-            Map<String, Object> txn = new LinkedHashMap<>();
-            txn.put("id", "mock_txn_" + referenceId);
-            txn.put("referenceId", referenceId);
-            txn.put("amount", amount);
-            txn.put("state", "SUCCEEDED");
-
-            Map<String, Object> payout = new LinkedHashMap<>();
-            payout.put("id", payoutId != null ? payoutId : "MOCK-PO-" + referenceId);
-            payout.put("referenceId", referenceId);
-            payout.put("transactions", List.of(txn));
-            payout.put("approvalState", "COMPLETED");
-
-            Map<String, Object> data = payoutId != null
-                    ? payout
-                    : Map.of("payouts", List.of(payout));
-            String key = !isBlank(trimSafe(checksumKey)) ? trimSafe(checksumKey) : "MOCK_PAYOUT_CHECKSUM_KEY";
-            String sig = PayOsPayoutSignatureUtil.signPayload(data, key);
-
-            Map<String, Object> envelope = Map.of("code", "00", "desc", "success", "data", data);
-            return new HttpOutcome(200, objectMapper.writeValueAsString(envelope), sig, false, null);
-        } catch (Exception e) {
-            return new HttpOutcome(500, null, null, true, e.getMessage());
         }
     }
 
@@ -1821,10 +1718,9 @@ public class PayOsPayoutService {
 
     /**
      * Official PayOS Payout v1 response x-signature verification (aligned with payos-lib-java v2.0.2):
-     * - In LIVE mode: HTTP response header `x-signature` is REQUIRED on POST /v1/payouts,
+     * - HTTP response header `x-signature` is REQUIRED on POST /v1/payouts,
      *   GET /v1/payouts/{id}, GET /v1/payouts, and GET /v1/payouts-account/balance (fail-closed if missing or invalid).
      * - If both header x-signature and body signature are present, require constant-time equality.
-     * - In MOCK mode: if either header or body signature is present, verify strictly; if neither is present, allow.
      */
     private boolean verifyRestResponseSignature(JsonNode root, JsonNode dataNode, String signatureHeader, String payoutMode) {
         if (dataNode == null || !dataNode.isObject() || dataNode.isEmpty()) {
@@ -1847,17 +1743,11 @@ public class PayOsPayoutService {
                 bodySig.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8))) {
             return false;
         }
-        boolean isLive = "LIVE".equalsIgnoreCase(trimSafe(payoutMode)) || "LIVE".equalsIgnoreCase(trimSafe(mode));
-        if (isLive && headerSig == null) {
+        if (headerSig == null) {
             return false;
         }
-        String effectiveSig = headerSig != null ? headerSig : bodySig;
-        if (effectiveSig == null) {
-            return true;
-        }
-        String key = !isBlank(trimSafe(checksumKey))
-                ? trimSafe(checksumKey)
-                : (isLive ? "" : "MOCK_PAYOUT_CHECKSUM_KEY");
+        String effectiveSig = headerSig;
+        String key = trimSafe(checksumKey);
         if (isBlank(key)) {
             return false;
         }

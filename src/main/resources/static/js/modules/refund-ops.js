@@ -134,7 +134,7 @@ export function initRefundOperationsWorkspace(doc = document) {
       if (!res.ok) return;
       const pf = await res.json();
       const liveEnabled = Boolean(pf.livePayoutEnabled);
-      const modeLabel = pf.payoutMode || 'MOCK';
+      const modeLabel = pf.payoutMode || 'LIVE';
       const feePolicy = pf.liveFeePolicy || pf.configuredFeePolicy || 'SENDER_PAYS';
       badge.textContent = `LIVE_PAYOUT_ENABLED: ${liveEnabled ? 'TRUE' : 'FALSE'} • Mode: ${modeLabel} • Fee Policy: ${feePolicy}`;
       badge.className = liveEnabled ? 'badge bg-danger py-2 px-3' : 'badge bg-info text-dark py-2 px-3';
@@ -454,12 +454,16 @@ export function initRefundOperationsWorkspace(doc = document) {
     const tbody = get('opsPayoutTxBody') || get('payoutTxTableBody');
     if (!tbody || roleScope !== 'admin') return;
     const params = new URLSearchParams({ page: String(currentPayoutTxPage), size: '15' });
-    const status = get('payoutTxStatusFilter')?.value;
+    const status = get('payoutTxStatusFilter')?.value || get('opsPayoutStatusFilter')?.value;
     const batch = get('payoutTxBatchFilter')?.value?.trim();
-    const search = get('payoutTxSearch')?.value?.trim();
+    const search = get('payoutTxSearch')?.value?.trim() || get('opsRefundSearch')?.value?.trim();
+    const fromDate = get('opsFromDate')?.value?.trim();
+    const toDate = get('opsToDate')?.value?.trim();
     if (status) params.set('status', status);
     if (batch) params.set('batchCode', batch);
     if (search) params.set('search', search);
+    if (fromDate) params.set('fromDate', fromDate);
+    if (toDate) params.set('toDate', toDate);
 
     const res = await fetch(`/api/admin/payouts?${params.toString()}`, { credentials: 'same-origin' });
     tbody.replaceChildren();
@@ -658,7 +662,7 @@ export function initRefundOperationsWorkspace(doc = document) {
     try {
       const res = await fetch('/api/admin/payouts/account-balance', { credentials: 'same-origin' });
       const b = await res.json();
-      out.textContent = `[${b.mode}] ${b.liveVerified ? 'LIVE VERIFIED' : 'MOCK/NOT VERIFIED'} • Account: ${b.accountNumberMasked || 'N/A'} (${b.accountName || '-'}) • Số dư: ${b.balance ? fmtVnd(b.balance) : 'N/A'} • ${b.message || ''}`;
+      out.textContent = `[${b.mode}] ${b.liveVerified ? 'LIVE VERIFIED' : 'NOT VERIFIED'} • Account: ${b.accountNumberMasked || 'N/A'} (${b.accountName || '-'}) • Số dư: ${b.balance ? fmtVnd(b.balance) : 'N/A'} • ${b.message || ''}`;
     } catch (_) {
       out.textContent = 'Không thể truy vấn số dư PayOS Payout.';
     }
@@ -672,7 +676,7 @@ export function initRefundOperationsWorkspace(doc = document) {
       `Xác nhận duyệt chi đơn lẻ: ${r.requestCode}`,
       [initialRow],
       [],
-      { livePayoutEnabled: Boolean(r.livePayoutEnabled), payoutMode: r.payoutMode || 'MOCK', blockedCount: initialRow.feeBlocked ? 1 : 0 }
+      { livePayoutEnabled: Boolean(r.livePayoutEnabled), payoutMode: r.payoutMode || 'LIVE', blockedCount: initialRow.feeBlocked ? 1 : 0 }
     );
     if (roleScope === 'admin' && r.id) {
       fetch(`/api/admin/refunds/${r.id}/payout/preview`, { credentials: 'same-origin' })
@@ -763,7 +767,7 @@ export function initRefundOperationsWorkspace(doc = document) {
     const pfBanner = get('confirmPreflightBanner');
     if (pfBanner && previewMeta) {
       const liveFlag = Boolean(previewMeta.livePayoutEnabled);
-      const modeStr = previewMeta.payoutMode || 'MOCK';
+      const modeStr = previewMeta.payoutMode || 'LIVE';
       const policyStr = previewMeta.configuredFeePolicy || 'SENDER_PAYS';
       pfBanner.textContent = `Chế độ: LIVE_PAYOUT_ENABLED=${liveFlag ? 'TRUE' : 'FALSE'} (${modeStr}) • Chính sách phí: ${policyStr} • Cam kết khách hàng nhận 100% số tiền hoàn được duyệt.`;
       pfBanner.className = liveFlag ? 'alert alert-danger py-2 small mb-2' : 'alert alert-info py-2 small mb-2';
@@ -917,7 +921,7 @@ export function initRefundOperationsWorkspace(doc = document) {
     if (!panel || !summary || !tbody) return;
     panel.classList.remove('d-none');
     summary.replaceChildren(
-      el('div', `Batch ${batchRes.batchCode} • Trạng thái chung: ${batchRes.overallStatus} • Chế độ: ${batchRes.payoutMode || 'MOCK'} (LIVE=${batchRes.livePayoutEnabled ? 'TRUE' : 'FALSE'})`, 'fw-bold text-white mb-1'),
+      el('div', `Batch ${batchRes.batchCode} • Trạng thái chung: ${batchRes.overallStatus} • Chế độ: ${batchRes.payoutMode || 'LIVE'} (LIVE=${batchRes.livePayoutEnabled ? 'TRUE' : 'FALSE'})`, 'fw-bold text-white mb-1'),
       el('div', `Đủ ĐK: ${batchRes.eligibleCount}/${batchRes.requestedCount} | Thành công: ${batchRes.succeededCount} | Đang xử lý: ${batchRes.processingCount} | Chưa xác định (UNKNOWN): ${batchRes.unknownOutcomeCount} | Chặn phí (PAYOUT_BLOCKED): ${batchRes.blockedCount ?? 0} | Thất bại: ${batchRes.failedCount} | Bỏ qua: ${batchRes.skippedCount} • Đã chi thành công: ${fmtVnd(batchRes.succeededTotalAmount)}`, 'small text-info')
     );
     tbody.replaceChildren();
@@ -2003,28 +2007,32 @@ export function initRefundOperationsWorkspace(doc = document) {
 
   // Event bindings
   const adminTabButtons = doc.querySelectorAll('.admin-refund-tab');
+  function activateAdminTab(targetId, triggerLoad = true) {
+    if (!adminTabButtons || !adminTabButtons.length || !targetId) return;
+    adminTabButtons.forEach(b => {
+      const isTarget = b.dataset?.targetPane === targetId;
+      b.classList.remove('active', 'btn-danger');
+      if (isTarget) {
+        b.classList.remove('btn-outline-light', 'btn-outline-warning', 'btn-outline-info');
+        b.classList.add('active', 'btn-danger');
+      } else if (!b.classList.contains('btn-outline-light') && !b.classList.contains('btn-outline-warning') && !b.classList.contains('btn-outline-info')) {
+        b.classList.add('btn-outline-light');
+      }
+    });
+    doc.querySelectorAll('.admin-refund-pane').forEach(p => {
+      if (p.id === targetId) p.classList.remove('d-none');
+      else p.classList.add('d-none');
+    });
+    if (!triggerLoad) return;
+    if (targetId === 'admin-tab-payout-queue') loadPayoutQueue();
+    else if (targetId === 'admin-tab-all-refunds') loadRefunds();
+    else if (targetId === 'admin-tab-payout-history') loadPayoutTransactions();
+    else if (targetId === 'admin-tab-appeals') loadAppeals();
+    else if (targetId === 'admin-tab-limits') { loadLimitsSummary(); loadLimitConfigs(); }
+  }
   if (adminTabButtons && adminTabButtons.length) {
     adminTabButtons.forEach(btn => {
-      btn.addEventListener('click', () => {
-        const targetId = btn.dataset?.targetPane;
-        adminTabButtons.forEach(b => {
-          b.classList.remove('active', 'btn-danger');
-          if (!b.classList.contains('btn-outline-light') && !b.classList.contains('btn-outline-warning')) {
-            b.classList.add('btn-outline-light');
-          }
-        });
-        btn.classList.remove('btn-outline-light', 'btn-outline-warning');
-        btn.classList.add('active', 'btn-danger');
-        doc.querySelectorAll('.admin-refund-pane').forEach(p => {
-          if (p.id === targetId) p.classList.remove('d-none');
-          else p.classList.add('d-none');
-        });
-        if (targetId === 'admin-tab-payout-queue') loadPayoutQueue();
-        else if (targetId === 'admin-tab-all-refunds') loadRefunds();
-        else if (targetId === 'admin-tab-payout-history') loadPayoutTransactions();
-        else if (targetId === 'admin-tab-appeals') loadAppeals();
-        else if (targetId === 'admin-tab-limits') { loadLimitsSummary(); loadLimitConfigs(); }
-      });
+      btn.addEventListener('click', () => activateAdminTab(btn.dataset?.targetPane, true));
     });
   }
 
@@ -2069,13 +2077,40 @@ export function initRefundOperationsWorkspace(doc = document) {
   get('btnRejectExecute')?.addEventListener('click', executeRejectPayout);
   get('btnCloseBatchResult')?.addEventListener('click', () => get('batchPayoutResultPanel')?.classList.add('d-none'));
 
-  get('btnOpsReloadQueue')?.addEventListener('click', () => {
+  function applySharedFilters(autoSwitchForStatus = false) {
     currentQueuePage = 0;
     currentPage = 0;
+    currentPayoutTxPage = 0;
+    const hasStatusFilter = Boolean(get('opsRefundStatusFilter')?.value || get('opsPayoutStatusFilter')?.value);
+    if (autoSwitchForStatus && roleScope === 'admin' && hasStatusFilter) {
+      const queuePane = get('admin-tab-payout-queue');
+      if (queuePane && !queuePane.classList.contains('d-none')) {
+        activateAdminTab('admin-tab-all-refunds', false);
+      }
+    }
     loadPayoutQueue();
     loadRefunds();
-  });
+    loadPayoutTransactions();
+    loadAppeals();
+    loadLimitsSummary();
+  }
+
+  get('btnOpsReloadQueue')?.addEventListener('click', () => applySharedFilters(true));
   get('btnOpsReloadRefunds')?.addEventListener('click', () => { currentPage = 0; loadRefunds(); });
+  ['opsRefundStatusFilter', 'opsPayoutStatusFilter'].forEach(id => {
+    get(id)?.addEventListener('change', () => applySharedFilters(true));
+  });
+  ['opsReasonFilter', 'opsFromDate', 'opsToDate'].forEach(id => {
+    get(id)?.addEventListener('change', () => applySharedFilters(false));
+  });
+  ['opsRefundSearch', 'opsVerifierFilter', 'opsMinAmount', 'opsMaxAmount'].forEach(id => {
+    get(id)?.addEventListener('keydown', ev => {
+      if (ev && ev.key === 'Enter') {
+        ev.preventDefault?.();
+        applySharedFilters(false);
+      }
+    });
+  });
   get('opsRefundPrev')?.addEventListener('click', () => { if (currentPage > 0) { currentPage--; loadRefunds(); } });
   get('opsRefundNext')?.addEventListener('click', () => { currentPage++; loadRefunds(); });
   get('opsQueuePrev')?.addEventListener('click', () => { if (currentQueuePage > 0) { currentQueuePage--; loadPayoutQueue(); } });

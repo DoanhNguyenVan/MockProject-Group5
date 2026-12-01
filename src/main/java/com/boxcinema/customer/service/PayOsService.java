@@ -13,7 +13,6 @@ public interface PayOsService {
     PaymentStatusDto getPaymentStatus(Long paymentId, Long currentUserId);
     boolean verifyWebhookSignature(PayOsWebhookPayloadDto payload);
     void processWebhook(PayOsWebhookPayloadDto payload);
-    void simulatePayment(Long orderCode);
     default List<Map<String, Object>> listCollectionReconciliationQueue() {
         return List.of();
     }

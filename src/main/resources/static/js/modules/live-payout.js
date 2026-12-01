@@ -72,6 +72,11 @@ export function initLivePayoutPanel(doc = (typeof document !== 'undefined' ? doc
   async function loadStatus() {
     try {
       const s = await api('/payouts/live-control');
+      if (s && s.typedGateEnforced === false) {
+        root.classList.add('d-none');
+        return;
+      }
+      root.classList.remove('d-none');
       const live = s.effectiveMode === 'LIVE';
       const badge = get('liveModeBadge');
       if (badge) {

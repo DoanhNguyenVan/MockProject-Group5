@@ -46,8 +46,15 @@ public interface RefundRequestRepository extends JpaRepository<RefundRequest, Lo
             SELECT rr FROM RefundRequest rr
             LEFT JOIN rr.reviewedBy rev
             WHERE (:cinemaId IS NULL OR rr.cinema.cinemaId = :cinemaId)
-              AND (:applyStatuses = false OR rr.requestStatus IN :statuses)
-              AND (:payoutStatus IS NULL OR rr.payoutStatus = :payoutStatus)
+              AND (:applyStatuses = false
+                   OR UPPER(rr.requestStatus) IN :statuses
+                   OR UPPER(COALESCE(rr.workflowStatus, '')) IN :statuses)
+              AND (:payoutStatus IS NULL
+                   OR UPPER(COALESCE(rr.payoutStatus, '')) = UPPER(:payoutStatus)
+                   OR UPPER(COALESCE(rr.workflowStatus, '')) = UPPER(:payoutStatus)
+                   OR (UPPER(:payoutStatus) = 'SUCCESS' AND UPPER(COALESCE(rr.payoutStatus, '')) = 'SUCCEEDED')
+                   OR (UPPER(:payoutStatus) = 'SUCCEEDED' AND UPPER(COALESCE(rr.workflowStatus, '')) = 'SUCCESS')
+                   OR (UPPER(:payoutStatus) = 'PAYOUT_PENDING' AND UPPER(COALESCE(rr.payoutStatus, '')) = 'AWAITING_APPROVAL'))
               AND (:reasonCategory IS NULL OR UPPER(rr.reasonCategory) = UPPER(:reasonCategory))
               AND (:verifierId IS NULL OR rev.userId = :verifierId)
               AND (:verifierSearch IS NULL

@@ -82,7 +82,7 @@ public class BankDataEncryptionService {
     @Value("${app.security.bank-encryption-key:}")
     private String configuredEncryptionKey;
 
-    @Value("${payos.payout.mode:MOCK}")
+    @Value("${payos.payout.mode:LIVE}")
     private String payoutMode;
 
     @Value("${app.security.hmac-secret:BOX_CINEMA_DEV_FALLBACK}")
@@ -111,7 +111,7 @@ public class BankDataEncryptionService {
             }
         }
         try {
-            String material = !raw.isBlank() ? raw : ("MOCK_DEV_BANK_KEY:" + devFallbackSeed);
+            String material = !raw.isBlank() ? raw : ("DEV_BANK_KEY:" + devFallbackSeed);
             this.aesKeyBytes = MessageDigest.getInstance("SHA-256").digest(material.getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) {
             throw new IllegalStateException("Failed to initialize bank encryption key", e);

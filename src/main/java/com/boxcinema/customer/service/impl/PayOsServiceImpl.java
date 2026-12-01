@@ -86,8 +86,8 @@ public class PayOsServiceImpl implements PayOsService {
         this.customTransportExecutor = customTransportExecutor;
     }
 
-    @Value("${payos.collection.mode:MOCK}")
-    private String collectionMode = "MOCK";
+    @Value("${payos.collection.mode:LIVE}")
+    private String collectionMode = "LIVE";
 
     @Value("${payos.collection.client-id:${payos.client-id:dummy-client-id}}")
     private String clientId;
@@ -202,7 +202,7 @@ public class PayOsServiceImpl implements PayOsService {
 
     @PostConstruct
     public void validateCollectionConfiguration() {
-        String normalizedMode = collectionMode != null ? collectionMode.trim() : "MOCK";
+        String normalizedMode = collectionMode != null ? collectionMode.trim() : "LIVE";
         if (!"LIVE".equalsIgnoreCase(normalizedMode)) {
             return;
         }
@@ -289,37 +289,25 @@ public class PayOsServiceImpl implements PayOsService {
             }
         }
 
-        // M1 Phase 2 (Outside DB TX): Call PayOS or generate local VietQR fallback
+        // M1 Phase 2 (Outside DB TX): Call PayOS LIVE gateway (or test transport seam)
         GatewayDetails details;
-        if ("MOCK".equalsIgnoreCase(collectionMode) && customTransportExecutor == null) {
-            details = generateLocalVietQrFallback(prep.amountInt(), prep.orderCode(), prep.description());
-        } else {
-            try {
-                details = callPayOsApi(prep.amountInt(), prep.orderCode(), prep.description(), prep.expiredAt());
-            } catch (ResourceAccessException ex) {
-                log.warn("PayOS createPayment timed out for orderCode={}. Checking PayOS GET recovery: {}", prep.orderCode(), ex.getMessage());
-                GatewayDetails recovered = tryFetchCreatedPaymentLink(prep.orderCode());
-                if (recovered != null) {
-                    details = recovered;
-                } else if ("LIVE".equalsIgnoreCase(collectionMode)) {
-                    markPaymentFailedTx2(prep.bookingId(), prep.paymentId(), prep.orderCode());
-                    throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_GATEWAY_ERROR",
-                            "Unable to initialize PayOS payment gateway. Please try again.");
-                } else {
-                    log.warn("PayOS gateway unavailable in {} mode; falling back to local VietQR for orderCode={}",
-                            collectionMode, prep.orderCode());
-                    details = generateLocalVietQrFallback(prep.amountInt(), prep.orderCode(), prep.description());
-                }
-            } catch (Exception ex) {
-                if ("LIVE".equalsIgnoreCase(collectionMode)) {
-                    log.error("PayOS createPayment failed in LIVE mode for orderCode={}: {}", prep.orderCode(), ex.getMessage());
-                    markPaymentFailedTx2(prep.bookingId(), prep.paymentId(), prep.orderCode());
-                    throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_GATEWAY_ERROR",
-                            "Unable to initialize PayOS payment gateway. Please try again.");
-                }
-                log.warn("PayOS API call failed in {} mode. Generating local VietQR payload: {}", collectionMode, ex.getMessage());
-                details = generateLocalVietQrFallback(prep.amountInt(), prep.orderCode(), prep.description());
+        try {
+            details = callPayOsApi(prep.amountInt(), prep.orderCode(), prep.description(), prep.expiredAt());
+        } catch (ResourceAccessException ex) {
+            log.warn("PayOS createPayment timed out for orderCode={}. Checking PayOS GET recovery: {}", prep.orderCode(), ex.getMessage());
+            GatewayDetails recovered = tryFetchCreatedPaymentLink(prep.orderCode());
+            if (recovered != null) {
+                details = recovered;
+            } else {
+                markPaymentFailedTx2(prep.bookingId(), prep.paymentId(), prep.orderCode());
+                throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_GATEWAY_ERROR",
+                        "Unable to initialize PayOS payment gateway. Please try again.");
             }
+        } catch (Exception ex) {
+            log.error("PayOS createPayment failed for orderCode={}: {}", prep.orderCode(), ex.getMessage());
+            markPaymentFailedTx2(prep.bookingId(), prep.paymentId(), prep.orderCode());
+            throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_GATEWAY_ERROR",
+                    "Unable to initialize PayOS payment gateway. Please try again.");
         }
         final GatewayDetails finalDetails = details;
 
@@ -681,24 +669,6 @@ public class PayOsServiceImpl implements PayOsService {
         throw new RuntimeException("PayOS returned non-success response: " + response.getBody());
     }
 
-    private GatewayDetails generateLocalVietQrFallback(long amount, long orderCode, String description) {
-        String paymentLinkId = "payos_link_" + orderCode;
-        // Standard VietQR EMVCo format payload for local direct display
-        String vietQr = "00020101021238540010A0000007270124000697042201121098765432100208QRIBFTTA520460115303704" +
-                "540" + String.valueOf(amount).length() + amount +
-                "5802VN62" + String.format("%02d", description.length() + 4) + "08" + String.format("%02d", description.length()) + description +
-                "6304" + com.boxcinema.common.util.CryptoUtils.sha256(description).substring(0, 4).toUpperCase();
-
-        return new GatewayDetails(
-                paymentLinkId,
-                vietQr,
-                "https://pay.payos.vn/web/" + paymentLinkId,
-                "970422",
-                "0000000000",
-                "BOX CINEMA MOCK"
-        );
-    }
-
     @Override
     public PaymentStatusDto getPaymentStatus(Long paymentId) {
         return getPaymentStatus(paymentId, SecurityContextUtils.resolveCurrentUserId());
@@ -753,9 +723,6 @@ public class PayOsServiceImpl implements PayOsService {
 
     private boolean trySyncPayOsStatus(Long bookingId, Long paymentId, long orderCode, long expectedAmt, String paymentLinkId) {
         try {
-            if ("MOCK".equalsIgnoreCase(collectionMode) && customTransportExecutor == null) {
-                return false;
-            }
             if (customTransportExecutor == null && (isBlank(clientId) || isBlank(apiKey))) {
                 return false;
             }
@@ -1811,32 +1778,6 @@ public class PayOsServiceImpl implements PayOsService {
 
     private static String trimSafe(String s) {
         return s == null ? "" : s.trim();
-    }
-
-    @Override
-    public void simulatePayment(Long orderCode) {
-        PayOsWebhookPayloadDto payload = runInTx(readOnlyTxTemplate, () -> {
-            Payment payment = paymentRepository.findByOrderCode(orderCode)
-                    .orElseThrow(() -> new IllegalArgumentException("Payment not found for orderCode: " + orderCode));
-
-            PayOsWebhookPayloadDto p = new PayOsWebhookPayloadDto();
-            p.setCode("00");
-            p.setDesc("success");
-
-            PayOsWebhookPayloadDto.PayOsWebhookDataDto data = new PayOsWebhookPayloadDto.PayOsWebhookDataDto();
-            data.setOrderCode(orderCode);
-            data.setAmount(payment.getAmount().setScale(0, RoundingMode.HALF_UP).longValue());
-            data.setDescription(payment.getDescription());
-            data.setReference("SIM-TXN-" + System.currentTimeMillis());
-            data.setPaymentLinkId(payment.getPaymentLinkId());
-            data.setCode("00");
-            data.setDesc("success");
-            p.setData(data);
-            p.setSignature(computeWebhookSignature(p));
-            return p;
-        });
-
-        processWebhook(payload);
     }
 
     private PayOsCreatePaymentResponseDto mapToCreateResponse(Payment p, Booking b) {
