@@ -177,7 +177,7 @@ public class VoucherRecoveryService {
             throw new com.boxcinema.common.exception.BusinessException(
                     org.springframework.http.HttpStatus.CONFLICT,
                     "CASH_PAYOUT_NOT_COMPLETED",
-                    "Không thể khôi phục voucher trước khi giao dịch hoàn tiền PayOS Payout thành công (trạng thái hiện tại: "
+                    "Cannot restore voucher before the PayOS payout refund transaction succeeds (current status: "
                             + req.getPayoutStatus() + ").");
         }
 

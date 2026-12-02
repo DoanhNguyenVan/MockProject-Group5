@@ -77,11 +77,11 @@
               <label class="form-label small text-secondary fw-semibold mb-1">Filter by Role</label>
               <select name="role" class="admin-input form-select form-select-sm">
                 <option value="" th:selected="${selectedRole == ''}">All Roles (Admin, Manager, Staff, Customer)</option>
-                <option value="ADMIN" th:selected="${selectedRole == 'ADMIN'}">ADMIN (Quản trị viên)</option>
-                <option value="MANAGER" th:selected="${selectedRole == 'MANAGER'}">MANAGER (Quản lý rạp)</option>
-                <option value="STAFF" th:selected="${selectedRole == 'STAFF'}">STAFF (Nhân viên)</option>
-                <option value="CUSTOMER" th:selected="${selectedRole == 'CUSTOMER'}">CUSTOMER (Khách hàng)</option>
-                <option value="GUEST" th:selected="${selectedRole == 'GUEST'}">GUEST (Khách vãng lai)</option>
+                <option value="ADMIN" th:selected="${selectedRole == 'ADMIN'}">ADMIN (Administrator)</option>
+                <option value="MANAGER" th:selected="${selectedRole == 'MANAGER'}">MANAGER (Cinema Manager)</option>
+                <option value="STAFF" th:selected="${selectedRole == 'STAFF'}">STAFF (Staff Member)</option>
+                <option value="CUSTOMER" th:selected="${selectedRole == 'CUSTOMER'}">CUSTOMER (Customer)</option>
+                <option value="GUEST" th:selected="${selectedRole == 'GUEST'}">GUEST (Guest Visitor)</option>
               </select>
             </div>
 
@@ -89,9 +89,9 @@
               <label class="form-label small text-secondary fw-semibold mb-1">Action Type</label>
               <select name="actionType" class="admin-input form-select form-select-sm">
                 <option value="" th:selected="${selectedActionType == ''}">All Actions</option>
-                <option value="LOGIN" th:selected="${selectedActionType == 'LOGIN'}">LOGIN (Đăng nhập)</option>
-                <option value="LOGOUT" th:selected="${selectedActionType == 'LOGOUT'}">LOGOUT (Đăng xuất)</option>
-                <option value="PAGE_VIEW" th:selected="${selectedActionType == 'PAGE_VIEW'}">PAGE_VIEW (Xem trang)</option>
+                <option value="LOGIN" th:selected="${selectedActionType == 'LOGIN'}">LOGIN (Sign In)</option>
+                <option value="LOGOUT" th:selected="${selectedActionType == 'LOGOUT'}">LOGOUT (Sign Out)</option>
+                <option value="PAGE_VIEW" th:selected="${selectedActionType == 'PAGE_VIEW'}">PAGE_VIEW (Page Visit)</option>
               </select>
             </div>
 

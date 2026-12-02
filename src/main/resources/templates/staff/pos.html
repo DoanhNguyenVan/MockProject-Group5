@@ -713,19 +713,19 @@
           <div class="pb-3 mb-3 border-bottom border-secondary border-opacity-25 small">
             <div id="ticketPriceRow" class="d-flex justify-content-between text-secondary mb-1">
               <span>Tickets</span>
-              <span id="sumTicketPrice">0 đ</span>
+              <span id="sumTicketPrice">0 VND</span>
             </div>
             <div class="d-flex justify-content-between text-secondary mb-1">
               <span>Concessions</span>
-              <span id="sumFoodPrice">0 đ</span>
+              <span id="sumFoodPrice">0 VND</span>
             </div>
             <div id="discountRow" class="d-flex justify-content-between text-success mb-1 d-none">
               <span>Discount</span>
-              <span id="sumDiscount">-0 đ</span>
+              <span id="sumDiscount">-0 VND</span>
             </div>
             <div class="d-flex justify-content-between align-items-baseline pt-2 border-top border-secondary border-opacity-25">
               <span class="fw-bold fs-6">TOTAL</span>
-              <span id="sumTotal" class="fw-bold fs-4 text-danger">0 đ</span>
+              <span id="sumTotal" class="fw-bold fs-4 text-danger">0 VND</span>
             </div>
           </div>
 
@@ -808,21 +808,21 @@
         <div class="col-md-4 col-12">
           <div class="pos-card mb-0">
             <div class="small text-secondary">Total Shift Revenue</div>
-            <div id="shiftTotalRev" class="fs-4 fw-bold text-danger mt-1">0 đ</div>
+            <div id="shiftTotalRev" class="fs-4 fw-bold text-danger mt-1">0 VND</div>
             <div id="shiftOrderCount" class="small text-secondary mt-1">0 orders</div>
           </div>
         </div>
         <div class="col-md-4 col-6">
           <div class="pos-card mb-0">
             <div class="small text-secondary">💵 Cash in Drawer</div>
-            <div id="shiftCashRev" class="fs-4 fw-bold text-success mt-1">0 đ</div>
+            <div id="shiftCashRev" class="fs-4 fw-bold text-success mt-1">0 VND</div>
             <div class="small text-secondary mt-1">Cash drawer handover</div>
           </div>
         </div>
         <div class="col-md-4 col-6">
           <div class="pos-card mb-0">
             <div class="small text-secondary">📲 PayOS Bank Transfer</div>
-            <div id="shiftPayOsRev" class="fs-4 fw-bold mt-1">0 đ</div>
+            <div id="shiftPayOsRev" class="fs-4 fw-bold mt-1">0 VND</div>
             <div class="small text-secondary mt-1">Confirmed PAID</div>
           </div>
         </div>
@@ -864,7 +864,7 @@
       <div class="text-center p-3 rounded border border-secondary border-opacity-25 mb-3" style="background: var(--box-bg-secondary);">
         <div class="small text-secondary mb-2">Customer scans VietQR using banking app</div>
         <div id="payOsQrBox" class="bg-white d-inline-block p-2 rounded mb-2"></div>
-        <div id="payOsAmount" class="fs-5 fw-bold text-danger">0 đ</div>
+        <div id="payOsAmount" class="fs-5 fw-bold text-danger">0 VND</div>
         <div class="small text-secondary mt-1">
           Transfer Memo: <strong id="payOsOrderCode" class="text-light font-monospace">—</strong>
         </div>
@@ -952,7 +952,7 @@
     let countdownTimer = null;
 
     const el = (id) => document.getElementById(id);
-    const fmt = (n) => Number(n || 0).toLocaleString('vi-VN') + ' đ';
+    const fmt = (n) => Number(n || 0).toLocaleString('en-US') + ' VND';
     const escapeHtml = (str) => String(str ?? '')
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');

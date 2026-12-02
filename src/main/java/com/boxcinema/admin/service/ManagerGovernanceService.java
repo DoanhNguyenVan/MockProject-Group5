@@ -270,9 +270,9 @@ public class ManagerGovernanceService {
     @Transactional(readOnly = true)
     public Map<String, Object> getManagerProfile(Long managerId) {
         User m = userRepository.findById(managerId)
-                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "MANAGER_NOT_FOUND", "Không tìm thấy tài khoản Quản lý."));
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "MANAGER_NOT_FOUND", "Manager account not found."));
         if (!"MANAGER".equalsIgnoreCase(m.getRole())) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "NOT_A_MANAGER", "Tài khoản này không thuộc vai trò MANAGER.");
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "NOT_A_MANAGER", "This account does not have the MANAGER role.");
         }
         Map<Long, String> cinemaNames = cinemaRepository.findAll().stream()
                 .collect(Collectors.toMap(Cinema::getCinemaId, Cinema::getCinemaName, (a, b) -> a));
@@ -465,10 +465,10 @@ public class ManagerGovernanceService {
         User admin = requireActiveAdmin(adminUserId);
         if (cinemaId != null && cinemaId > 0) {
             Cinema cinema = cinemaRepository.findById(cinemaId)
-                    .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "CINEMA_NOT_FOUND", "Không tìm thấy rạp."));
+                    .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "CINEMA_NOT_FOUND", "Cinema not found."));
             if (!authorityService.findActiveAssignedManagers(cinemaId).isEmpty()) {
                 throw new BusinessException(HttpStatus.CONFLICT, "CINEMA_ALREADY_HAS_ACTIVE_MANAGER",
-                        "Rạp " + cinema.getCinemaName() + " đã có Quản lý hoạt động. Vui lòng tạo Quản lý chưa phân công hoặc dùng tính năng Đổi Quản lý (Bàn giao).");
+                        "Cinema " + cinema.getCinemaName() + " already has an active Manager. Please create an unassigned Manager or use Replace Manager (Handover).");
             }
         }
         User created;
@@ -482,7 +482,7 @@ public class ManagerGovernanceService {
         if (cinemaId != null && cinemaId > 0) {
             String effectiveReason = (reason != null && reason.trim().length() >= 5)
                     ? reason.trim()
-                    : "Phân công quản lý rạp ngay khi khởi tạo tài khoản";
+                    : "Assigned as cinema manager upon account creation";
             return assignManagerToCinema(created.getUserId(), cinemaId, effectiveReason, false, adminUserId);
         }
         return getManagerProfile(created.getUserId());
@@ -557,7 +557,7 @@ public class ManagerGovernanceService {
                         "fullName", u.getFullName(),
                         "email", u.getEmail(),
                         "currentCinemaId", u.getCinemaId() != null ? u.getCinemaId() : 0L,
-                        "currentCinemaName", u.getCinemaId() != null ? cinemaNames.getOrDefault(u.getCinemaId(), "") : "Chưa phân công"
+                        "currentCinemaName", u.getCinemaId() != null ? cinemaNames.getOrDefault(u.getCinemaId(), "") : "Unassigned"
                 ))
                 .toList();
 
@@ -571,7 +571,7 @@ public class ManagerGovernanceService {
     @Transactional(readOnly = true)
     public Map<String, Object> previewCinemaHandover(Long cinemaId) {
         Cinema cinema = cinemaRepository.findById(cinemaId)
-                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "CINEMA_NOT_FOUND", "Không tìm thấy rạp."));
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "CINEMA_NOT_FOUND", "Cinema not found."));
         WorkloadSnapshot snap = computeWorkloadSnapshot(
                 cinemaId,
                 refundRequestRepository.findAll(),
@@ -592,7 +592,7 @@ public class ManagerGovernanceService {
         )).toList());
         out.put("workload", snap.toMap());
         out.put("preservedPayoutReferences", snap.inFlightPayoutRefs);
-        out.put("safetyNote", "Lịch sử thẩm định, kháng nghị, sự cố và mã tham chiếu giao dịch PayOS đang PROCESSING/UNKNOWN sẽ được giữ nguyên hoàn toàn (không tạo giao dịch trùng).");
+        out.put("safetyNote", "Review history, appeals, incidents, and in-flight PROCESSING/UNKNOWN PayOS payout references will be preserved intact (no duplicate transactions created).");
         return out;
     }
 
@@ -603,24 +603,24 @@ public class ManagerGovernanceService {
                                                      boolean replaceExisting,
                                                      Long adminUserId) {
         User admin = requireActiveAdmin(adminUserId);
-        String cleanReason = requireReason(reason, "Vui lòng nhập lý do phân công Quản lý (tối thiểu 5 ký tự).");
+        String cleanReason = requireReason(reason, "Please enter a manager assignment reason (at least 5 characters).");
 
         User incoming = userRepository.findByIdForUpdate(managerId)
-                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "MANAGER_NOT_FOUND", "Không tìm thấy Quản lý."));
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "MANAGER_NOT_FOUND", "Manager not found."));
         if (!"MANAGER".equalsIgnoreCase(incoming.getRole())) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "NOT_A_MANAGER", "Chỉ có thể phân công tài khoản có vai trò MANAGER.");
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "NOT_A_MANAGER", "Only MANAGER accounts can be assigned.");
         }
         if (!"ACTIVE".equalsIgnoreCase(incoming.getAccountStatus())) {
             throw new BusinessException(HttpStatus.CONFLICT, "MANAGER_NOT_ACTIVE",
-                    "Quản lý " + incoming.getFullName() + " hiện đang ở trạng thái " + incoming.getAccountStatus() + ", không thể phân công rạp.");
+                    "Manager " + incoming.getFullName() + " currently has status " + incoming.getAccountStatus() + " and cannot be assigned to a cinema.");
         }
         Cinema cinema = cinemaRepository.findById(cinemaId)
-                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "CINEMA_NOT_FOUND", "Không tìm thấy rạp."));
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "CINEMA_NOT_FOUND", "Cinema not found."));
 
         if (assignmentRepository.findFirstByManagerUserIdAndCinemaIdAndStatusIgnoreCase(managerId, cinemaId, "ACTIVE").isPresent()
                 && Objects.equals(cinemaId, incoming.getCinemaId())) {
             throw new BusinessException(HttpStatus.CONFLICT, "DUPLICATE_ACTIVE_ASSIGNMENT",
-                    "Quản lý này đã được phân công đang hoạt động tại rạp " + cinema.getCinemaName() + ".");
+                    "This manager is already actively assigned to " + cinema.getCinemaName() + ".");
         }
 
         LocalDateTime now = LocalDateTime.now();
@@ -630,8 +630,8 @@ public class ManagerGovernanceService {
 
         if (!currentCinemaManagers.isEmpty() && !replaceExisting) {
             throw new BusinessException(HttpStatus.CONFLICT, "CINEMA_ALREADY_HAS_ACTIVE_MANAGER",
-                    "Rạp " + cinema.getCinemaName() + " đã có Quản lý hoạt động (" + currentCinemaManagers.get(0).getFullName()
-                            + "). Hãy sử dụng quy trình Đổi Quản lý / Bàn giao để chuyển quyền an toàn.");
+                    "Cinema " + cinema.getCinemaName() + " already has an active Manager (" + currentCinemaManagers.get(0).getFullName()
+                            + "). Please use the Replace Manager / Handover workflow to transfer authority safely.");
         }
 
         boolean wasManagerless = currentCinemaManagers.isEmpty() && authorityService.findActiveAssignedManagers(cinemaId).isEmpty();
@@ -644,12 +644,12 @@ public class ManagerGovernanceService {
         );
 
         // End incoming manager's prior active assignment elsewhere (1 primary cinema per manager)
-        endManagerActiveAssignments(incoming.getUserId(), admin.getUserId(), "Chuyển sang rạp " + cinema.getCinemaName() + ": " + cleanReason, now);
+        endManagerActiveAssignments(incoming.getUserId(), admin.getUserId(), "Transferred to " + cinema.getCinemaName() + ": " + cleanReason, now);
 
         User outgoingPrimary = currentCinemaManagers.isEmpty() ? null : currentCinemaManagers.get(0);
         for (User outMgr : currentCinemaManagers) {
             User lockedOut = userRepository.findByIdForUpdate(outMgr.getUserId()).orElse(outMgr);
-            endCinemaActiveAssignmentsForUser(lockedOut.getUserId(), cinemaId, admin.getUserId(), "Bàn giao cho Quản lý mới: " + cleanReason, now);
+            endCinemaActiveAssignmentsForUser(lockedOut.getUserId(), cinemaId, admin.getUserId(), "Handed over to new Manager: " + cleanReason, now);
             lockedOut.setCinemaId(null);
             userRepository.save(lockedOut);
             if (sessionManagementService != null) {
@@ -691,21 +691,21 @@ public class ManagerGovernanceService {
 
         if (userNotificationService != null) {
             userNotificationService.notifyManagerCinemaAssigned(incoming, cinema, assignment.getId(), cleanReason);
-            userNotificationService.notifyManagerHandover(incoming, cinema, handover.getHandoverCode(), "Quản lý tiếp nhận", cleanReason);
+            userNotificationService.notifyManagerHandover(incoming, cinema, handover.getHandoverCode(), "Incoming Manager", cleanReason);
             if (outgoingPrimary != null) {
                 userNotificationService.notifyManagerAssignmentRevoked(outgoingPrimary, cinema, assignment.getId(), cleanReason);
-                userNotificationService.notifyManagerHandover(outgoingPrimary, cinema, handover.getHandoverCode(), "Quản lý bàn giao", cleanReason);
+                userNotificationService.notifyManagerHandover(outgoingPrimary, cinema, handover.getHandoverCode(), "Outgoing Manager", cleanReason);
             }
         }
         if (refundEmailService != null) {
             refundEmailService.enqueueGovernanceEmail(incoming.getEmail(), "MANAGER_ASSIGNED",
-                    "BOX Cinema - Phân công Quản lý Rạp " + cinema.getCinemaName(),
-                    "<p>Bạn vừa được phân công vận hành toàn quyền tại rạp <strong>" + cinema.getCinemaName() + "</strong>.</p><p>Mã bàn giao: <strong>" + handover.getHandoverCode() + "</strong></p><p>Lý do: " + cleanReason + "</p>",
+                    "BOX Cinema - Cinema Manager Assignment: " + cinema.getCinemaName(),
+                    "<p>You have been assigned full operational authority for <strong>" + cinema.getCinemaName() + "</strong>.</p><p>Handover Code: <strong>" + handover.getHandoverCode() + "</strong></p><p>Reason: " + cleanReason + "</p>",
                     "EMAIL:HO_IN:" + handover.getHandoverCode() + ":" + incoming.getUserId());
             if (outgoingPrimary != null) {
                 refundEmailService.enqueueGovernanceEmail(outgoingPrimary.getEmail(), "MANAGER_HANDOVER",
-                        "BOX Cinema - Bàn giao Quản lý Rạp " + cinema.getCinemaName(),
-                        "<p>Quyền quản lý rạp <strong>" + cinema.getCinemaName() + "</strong> đã được bàn giao.</p><p>Mã bàn giao: <strong>" + handover.getHandoverCode() + "</strong></p><p>Lý do: " + cleanReason + "</p>",
+                        "BOX Cinema - Cinema Manager Handover: " + cinema.getCinemaName(),
+                        "<p>Management authority for <strong>" + cinema.getCinemaName() + "</strong> has been handed over.</p><p>Handover Code: <strong>" + handover.getHandoverCode() + "</strong></p><p>Reason: " + cleanReason + "</p>",
                         "EMAIL:HO_OUT:" + handover.getHandoverCode() + ":" + outgoingPrimary.getUserId());
             }
         }
@@ -730,12 +730,12 @@ public class ManagerGovernanceService {
     @Transactional
     public Map<String, Object> revokeAssignment(Long assignmentId, String reason, Long adminUserId) {
         User admin = requireActiveAdmin(adminUserId);
-        String cleanReason = requireReason(reason, "Vui lòng nhập lý do thu hồi phân công (tối thiểu 5 ký tự).");
+        String cleanReason = requireReason(reason, "Please enter an unassignment reason (at least 5 characters).");
 
         ManagerCinemaAssignment assignment = assignmentRepository.findById(assignmentId)
-                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "ASSIGNMENT_NOT_FOUND", "Không tìm thấy phân công rạp."));
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "ASSIGNMENT_NOT_FOUND", "Cinema assignment not found."));
         if (!"ACTIVE".equalsIgnoreCase(assignment.getStatus())) {
-            throw new BusinessException(HttpStatus.CONFLICT, "ASSIGNMENT_NOT_ACTIVE", "Phân công này đã kết thúc trước đó.");
+            throw new BusinessException(HttpStatus.CONFLICT, "ASSIGNMENT_NOT_ACTIVE", "This assignment has already ended.");
         }
         Cinema cinema = cinemaRepository.findById(assignment.getCinemaId())
                 .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "CINEMA_NOT_FOUND", "Cinema not found."));
@@ -778,8 +778,8 @@ public class ManagerGovernanceService {
         }
         if (refundEmailService != null) {
             refundEmailService.enqueueGovernanceEmail(outgoing.getEmail(), "ASSIGNMENT_REVOKED",
-                    "BOX Cinema - Thu hồi phân công rạp " + cinema.getCinemaName(),
-                    "<p>Phân công Quản lý tại rạp <strong>" + cinema.getCinemaName() + "</strong> đã được thu hồi.</p><p>Lý do: " + cleanReason + "</p>",
+                    "BOX Cinema - Cinema Assignment Revoked: " + cinema.getCinemaName(),
+                    "<p>Your Cinema Manager assignment at <strong>" + cinema.getCinemaName() + "</strong> has been revoked.</p><p>Reason: " + cleanReason + "</p>",
                     "EMAIL:REVOKE:" + handover.getHandoverCode() + ":" + outgoing.getUserId());
         }
 
@@ -797,15 +797,15 @@ public class ManagerGovernanceService {
     @Transactional
     public Map<String, Object> suspendManager(Long managerId, String reason, Long adminUserId) {
         User admin = requireActiveAdmin(adminUserId);
-        String cleanReason = requireReason(reason, "Vui lòng nhập lý do đình chỉ Quản lý (tối thiểu 5 ký tự).");
+        String cleanReason = requireReason(reason, "Please enter a suspension reason (at least 5 characters).");
 
         User target = userRepository.findByIdForUpdate(managerId)
-                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "MANAGER_NOT_FOUND", "Không tìm thấy Quản lý."));
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "MANAGER_NOT_FOUND", "Manager not found."));
         if (!"MANAGER".equalsIgnoreCase(target.getRole())) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "NOT_A_MANAGER", "Chỉ áp dụng cho tài khoản MANAGER.");
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "NOT_A_MANAGER", "Applies to MANAGER accounts only.");
         }
         if ("SUSPENDED".equalsIgnoreCase(target.getAccountStatus())) {
-            throw new BusinessException(HttpStatus.CONFLICT, "ALREADY_SUSPENDED", "Quản lý này đã bị đình chỉ trước đó.");
+            throw new BusinessException(HttpStatus.CONFLICT, "ALREADY_SUSPENDED", "This manager is already suspended.");
         }
 
         LocalDateTime now = LocalDateTime.now();
@@ -832,7 +832,7 @@ public class ManagerGovernanceService {
                 cinemaEnteredReplacement = !authorityService.hasActiveAssignedManager(cinema.getCinemaId());
                 if (userNotificationService != null && cinemaEnteredReplacement) {
                     userNotificationService.notifyAdminsCinemaUnassigned(authorityService.findActiveAdmins(), cinema, handoverCode,
-                            "Quản lý " + target.getFullName() + " bị đình chỉ: " + cleanReason);
+                            "Manager " + target.getFullName() + " suspended: " + cleanReason);
                 }
             }
         }
@@ -842,8 +842,8 @@ public class ManagerGovernanceService {
 
         if (refundEmailService != null) {
             refundEmailService.enqueueGovernanceEmail(target.getEmail(), "MANAGER_SUSPENDED",
-                    "BOX Cinema - Thông báo đình chỉ tài khoản Quản lý",
-                    "<p>Tài khoản Quản lý của bạn đã bị tạm đình chỉ.</p><p>Lý do: " + cleanReason + "</p>",
+                    "BOX Cinema - Manager Account Suspension Notice",
+                    "<p>Your Manager account has been temporarily suspended.</p><p>Reason: " + cleanReason + "</p>",
                     "EMAIL:SUSPEND:" + target.getUserId() + ":" + now.format(CODE_FMT));
         }
 
@@ -858,15 +858,15 @@ public class ManagerGovernanceService {
     @Transactional
     public Map<String, Object> reactivateManager(Long managerId, String reason, Long adminUserId) {
         User admin = requireActiveAdmin(adminUserId);
-        String cleanReason = requireReason(reason, "Vui lòng nhập lý do kích hoạt lại Quản lý (tối thiểu 5 ký tự).");
+        String cleanReason = requireReason(reason, "Please enter a reactivation reason (at least 5 characters).");
 
         User target = userRepository.findByIdForUpdate(managerId)
-                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "MANAGER_NOT_FOUND", "Không tìm thấy Quản lý."));
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "MANAGER_NOT_FOUND", "Manager not found."));
         if (!"MANAGER".equalsIgnoreCase(target.getRole())) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "NOT_A_MANAGER", "Chỉ áp dụng cho tài khoản MANAGER.");
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "NOT_A_MANAGER", "Applies to MANAGER accounts only.");
         }
         if ("ACTIVE".equalsIgnoreCase(target.getAccountStatus())) {
-            throw new BusinessException(HttpStatus.CONFLICT, "ALREADY_ACTIVE", "Tài khoản Quản lý đang ở trạng thái ACTIVE.");
+            throw new BusinessException(HttpStatus.CONFLICT, "ALREADY_ACTIVE", "Manager account is already ACTIVE.");
         }
 
         LocalDateTime now = LocalDateTime.now();
@@ -880,7 +880,7 @@ public class ManagerGovernanceService {
                     .isPresent();
             if (activeOtherExists || !hasActiveRecord) {
                 endCinemaActiveAssignmentsForUser(target.getUserId(), assignedCid, admin.getUserId(),
-                        "Rạp đã có Quản lý mới hoặc phân công cũ không còn hiệu lực khi kích hoạt lại", now);
+                        "Cinema already has a new Manager or the previous assignment is no longer valid upon reactivation", now);
                 target.setCinemaId(null);
                 clearedStaleAssignment = true;
             }
@@ -946,7 +946,7 @@ public class ManagerGovernanceService {
             row.put("city", c.getCity());
             String formerMgr = latestEnded != null ? userNames.get(latestEnded.getManagerUserId())
                     : (latestHo != null && latestHo.getOutgoingManagerId() != null ? userNames.get(latestHo.getOutgoingManagerId()) : null);
-            row.put("formerManagerName", formerMgr != null ? formerMgr : "Chưa từng phân công");
+            row.put("formerManagerName", formerMgr != null ? formerMgr : "Never assigned");
             row.put("assignmentStatus", latestEnded != null ? latestEnded.getStatus() : "UNASSIGNED");
             row.put("unassignedAt", latestEnded != null ? latestEnded.getEffectiveEndAt() : (latestHo != null ? latestHo.getEffectiveAt() : null));
             row.put("endReason", latestEnded != null ? latestEnded.getEndReason() : (latestHo != null ? latestHo.getReason() : null));
@@ -967,9 +967,9 @@ public class ManagerGovernanceService {
     @Transactional
     public Map<String, Object> takeOverCinemaOperations(Long cinemaId, String reason, Long adminUserId) {
         User admin = requireActiveAdmin(adminUserId);
-        String cleanReason = requireReason(reason, "Vui lòng nhập lý do tiếp quản vận hành (tối thiểu 5 ký tự).");
+        String cleanReason = requireReason(reason, "Please enter an operations takeover reason (at least 5 characters).");
         Cinema cinema = cinemaRepository.findById(cinemaId)
-                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "CINEMA_NOT_FOUND", "Không tìm thấy rạp."));
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "CINEMA_NOT_FOUND", "Cinema not found."));
 
         CinemaRefundAuthorityService.TakeoverInfo info = authorityService.takeOverRefundOperations(
                 admin.getUserId(), cinemaId, null, cleanReason);
@@ -985,9 +985,9 @@ public class ManagerGovernanceService {
 
         if (refundEmailService != null) {
             refundEmailService.enqueueGovernanceEmail(admin.getEmail(), "ADMIN_TAKEOVER",
-                    "BOX Cinema - Xác nhận Admin tiếp quản vận hành Rạp " + cinema.getCinemaName(),
-                    "<p>Admin <strong>" + admin.getFullName() + "</strong> đã xác nhận tiếp quản vận hành thay thế cho rạp <strong>"
-                            + cinema.getCinemaName() + "</strong>.</p><p>Lý do: " + cleanReason + "</p>",
+                    "BOX Cinema - Admin Operations Takeover Confirmed: " + cinema.getCinemaName(),
+                    "<p>Admin <strong>" + admin.getFullName() + "</strong> has confirmed replacement operations takeover for <strong>"
+                            + cinema.getCinemaName() + "</strong>.</p><p>Reason: " + cleanReason + "</p>",
                     "EMAIL:TAKEOVER:" + handover.getHandoverCode() + ":" + admin.getUserId());
         }
 
@@ -1141,7 +1141,7 @@ public class ManagerGovernanceService {
         User admin = authorityService.requireActiveActor(adminUserId);
         if (!"ADMIN".equalsIgnoreCase(admin.getRole())) {
             throw new BusinessException(HttpStatus.FORBIDDEN, "ADMIN_ONLY",
-                    "Chỉ Quản trị viên mới được phép thực hiện nghiệp vụ quản trị Quản lý rạp.");
+                    "Only Administrators are permitted to perform cinema manager governance operations.");
         }
         return admin;
     }

@@ -787,7 +787,7 @@ public class RefundApprovalTxService {
                         .orElse(null);
             if (customerVisibleReason == null || customerVisibleReason.isBlank()) {
                 throw new BusinessException(HttpStatus.BAD_REQUEST, "REJECTION_REASON_REQUIRED",
-                        "Lý do từ chối là bắt buộc khi từ chối yêu cầu hoàn tiền.");
+                        "A rejection reason is required when rejecting a refund request.");
             }
             String internalNote = (reviewDto != null && reviewDto.getInternalNote() != null && !reviewDto.getInternalNote().isBlank())
                     ? reviewDto.getInternalNote().trim() : null;
@@ -864,7 +864,7 @@ public class RefundApprovalTxService {
                     || Set.of("PENDING", "PROCESSING", "SUCCEEDED").contains(prevPayout)
                     || (payoutRepository != null && payoutRepository.findByActiveRequestLock(refundRequestId).isPresent())) {
                 return new PayoutDispatchPrep(false, true, "ALREADY_PROCESSED",
-                        "Yêu cầu đã được duyệt chi hoặc đang xử lý (" + prevStatus + " / " + prevPayout + ").", cashVnd);
+                        "Request has already been approved for payout or is currently processing (" + prevStatus + " / " + prevPayout + ").", cashVnd);
             }
 
             if (req.getCustomerUser() != null && admin.getUserId().equals(req.getCustomerUser().getUserId())) {
@@ -884,7 +884,7 @@ public class RefundApprovalTxService {
                 cashVnd = eval.amountVnd();
             } else if (!"AWAITING_PAYOUT_APPROVAL".equals(prevStatus) || cashVnd <= 0) {
                 return new PayoutDispatchPrep(false, false, "SKIPPED_INELIGIBLE",
-                        "Yêu cầu không ở trạng thái Chờ Admin duyệt chi.", cashVnd);
+                        "Request is not awaiting payout approval.", cashVnd);
             }
 
             // Re-verify cumulative booking cap under Booking FOR UPDATE lock including sibling PAYOUT_APPROVED requests
@@ -909,7 +909,7 @@ public class RefundApprovalTxService {
                         : (payoutRepository != null ? payoutRepository.sumCommittedOrInFlightAmountByBookingId(booking.getBookingId()) : 0L);
                 if (siblingCommitted + cashVnd > effectiveCap) {
                     return new PayoutDispatchPrep(false, false, "SKIPPED_INELIGIBLE",
-                            "Tổng số tiền hoàn trên đơn hàng vượt quá số tiền thực thu.", cashVnd);
+                            "Total refund amount for this order exceeds the net paid amount.", cashVnd);
                 }
             }
 
@@ -1708,11 +1708,11 @@ public class RefundApprovalTxService {
 
     public Long withdrawByCustomer(Long refundRequestId, Long customerUserId, String reason) {
         if (customerUserId == null) {
-            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Vui lòng đăng nhập.");
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Please sign in to continue.");
         }
         PreLockInfo preLock = runInTx(readOnlyTxTemplate, () -> {
             RefundRequest lookup = refundRequestRepository.findById(refundRequestId)
-                    .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Không tìm thấy yêu cầu hoàn tiền."));
+                    .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Refund request not found."));
             return new PreLockInfo(lookup.getBooking().getBookingId());
         });
         return runInTx(txTemplate, () -> withdrawByCustomerTx(refundRequestId, preLock.bookingId(), customerUserId, reason));
@@ -1722,7 +1722,7 @@ public class RefundApprovalTxService {
         Booking booking = bookingRepository.findByIdForUpdate(bookingId)
                 .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "BOOKING_NOT_FOUND", "Booking not found."));
         RefundRequest req = refundRequestRepository.findByIdForUpdate(refundRequestId)
-                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Không tìm thấy yêu cầu hoàn tiền."));
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Refund request not found."));
         List<RefundRequestItem> items = refundRequestItemRepository.findByRefundRequestIdForUpdate(refundRequestId);
         List<Ticket> allTickets = ticketRepository.findByBookingIdForUpdate(booking.getBookingId());
         Map<Long, Ticket> lockedTicketMap = new HashMap<>();
@@ -1740,7 +1740,7 @@ public class RefundApprovalTxService {
                 && customer.getEmail().trim().equalsIgnoreCase(req.getPurchaseEmail().trim());
         if (!ownsById && !ownsByBooking && !ownsByEmail) {
             throw new BusinessException(HttpStatus.FORBIDDEN, "REFUND_ACCESS_DENIED",
-                    "Bạn không có quyền rút yêu cầu hoàn tiền của khách hàng khác.");
+                    "You do not have permission to withdraw another customer's refund request.");
         }
 
         String prevStatus = upper(req.getRequestStatus());
@@ -1751,12 +1751,12 @@ public class RefundApprovalTxService {
                 || Set.of("APPROVED", "AWAITING_PAYOUT_APPROVAL", "PAYOUT_APPROVED", "PROCESSING", "UNKNOWN", "SUCCESS", "SUCCEEDED", "REJECTED", "CANCELLED").contains(workflowStatus)
                 || (payoutRepository != null && payoutRepository.findByActiveRequestLock(req.getId()).isPresent())) {
             throw new BusinessException(HttpStatus.CONFLICT, "REFUND_WITHDRAW_NOT_ALLOWED",
-                    "Không thể rút yêu cầu hoàn tiền ở trạng thái hiện tại (" + req.getRequestStatus() + " / " + req.getPayoutStatus() + ").");
+                    "Cannot withdraw refund request in its current status (" + req.getRequestStatus() + " / " + req.getPayoutStatus() + ").");
         }
 
         String note = (reason != null && !reason.isBlank())
                 ? reason.trim()
-                : "Khách hàng chủ động rút yêu cầu hoàn tiền trước khi phê duyệt/chi trả.";
+                : "Customer withdrew the refund request prior to approval/payout.";
 
         revertProvisionalApprovalAndVoucher(
                 booking, req, items, allTickets, lockedTicketMap,

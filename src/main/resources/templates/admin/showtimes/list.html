@@ -44,7 +44,7 @@
                         th:value="${c.cinemaId}"
                         th:text="${c.cinemaName + ' (' + c.city + ')'}"
                         th:selected="${c.cinemaId == selectedCinemaId}">
-                  BOX Cinema Hà Nội (Hà Nội)
+                  BOX Cinema Hanoi (Hanoi)
                 </option>
               </select>
             </div>
@@ -130,7 +130,7 @@
                     </div>
                   </td>
                   <td>
-                    <div style="font-weight: 600; color: var(--box-text-primary);" th:text="${st.room.cinema.cinemaName}">BOX Cinema Hà Nội</div>
+                    <div style="font-weight: 600; color: var(--box-text-primary);" th:text="${st.room.cinema.cinemaName}">BOX Cinema Hanoi</div>
                     <div style="font-size: 12px; color: var(--box-text-secondary);" th:text="${st.room.roomName} + ' (' + ${st.room.cinema.city} + ')'">Screen 01</div>
                   </td>
                   <td style="text-align: center;">
@@ -150,8 +150,8 @@
                     </div>
                   </td>
                   <td style="text-align: right; font-weight: 700; color: var(--box-gold);"
-                      th:text="${#numbers.formatDecimal(st.basePrice, 0, 'COMMA', 0, 'POINT')} + ' đ'">
-                    75,000 đ
+                      th:text="${#numbers.formatDecimal(st.basePrice, 0, 'COMMA', 0, 'POINT')} + ' VND'">
+                    75,000 VND
                   </td>
                   <td style="text-align: center;">
                     <span th:if="${st.status == 'ACTIVE'}" class="admin-status-pill admin-status-active">ACTIVE</span>
@@ -250,7 +250,7 @@
             <option th:each="c : ${cinemas}"
                     th:value="${c.cinemaId}"
                     th:text="${c.cinemaName + ' (' + c.city + ')'}">
-              BOX Cinema Hà Nội (Hà Nội)
+              BOX Cinema Hanoi (Hanoi)
             </option>
           </select>
         </div>

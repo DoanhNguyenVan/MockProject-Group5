@@ -1,544 +1,1677 @@
 -- =============================================================================
--- BOX CINEMA - COMPLETE ALL-IN-ONE DATABASE SETUP (SCHEMA + SEED DATA)
--- Chạy 1 file duy nhất để thiết lập toàn bộ Database cho hệ thống BOX Cinema
--- Hỗ trợ: 5 Rạp (1 rạp/thành phố), 14 Phòng, 30 Phim, Ghế, F&B, Vé, Voucher, Tài khoản
+-- BOX Cinema - Complete Database Initialization Script (MySQL 8 & TiDB Cloud)
+-- =============================================================================
+-- Includes all 67 tables (full schema parity with Spring Boot JPA entities)
+-- plus initial seed data and default refund/F&B governance configurations.
 -- =============================================================================
 
 CREATE DATABASE IF NOT EXISTS box_cinema
-CHARACTER SET utf8mb4
-COLLATE utf8mb4_unicode_ci;
-
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
 USE box_cinema;
-SET NAMES utf8mb4;
-SET CHARACTER SET utf8mb4;
 
+SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
 
--- -----------------------------------------------------------------------------
--- BƯỚC 1: DROP TẤT CẢ BẢNG CŨ (NẾU CÓ) ĐỂ ĐẢM BẢO DATABASE LUÔN SẠCH VÀ CHUẨN
--- -----------------------------------------------------------------------------
-DROP TABLE IF EXISTS user_activity_logs;
-DROP TABLE IF EXISTS email_outbox;
-DROP TABLE IF EXISTS food_fulfillment;
-DROP TABLE IF EXISTS booking_checkin;
-DROP TABLE IF EXISTS booking_qr;
-DROP TABLE IF EXISTS payment_webhook_event;
-DROP TABLE IF EXISTS booking_food_item;
-DROP TABLE IF EXISTS food_inventory;
-DROP TABLE IF EXISTS food_combo_item;
-DROP TABLE IF EXISTS food_combo;
-DROP TABLE IF EXISTS food_variant;
-DROP TABLE IF EXISTS food_item;
-DROP TABLE IF EXISTS food_category;
-DROP TABLE IF EXISTS password_reset;
-DROP TABLE IF EXISTS inquiries;
-DROP TABLE IF EXISTS booking_items;
-DROP TABLE IF EXISTS tickets;
-DROP TABLE IF EXISTS booking_seats;
-DROP TABLE IF EXISTS payments;
-DROP TABLE IF EXISTS bookings;
-DROP TABLE IF EXISTS products;
-DROP TABLE IF EXISTS promotions;
-DROP TABLE IF EXISTS showtime_seats;
-DROP TABLE IF EXISTS showtimes;
-DROP TABLE IF EXISTS movie_genres;
-DROP TABLE IF EXISTS movies;
-DROP TABLE IF EXISTS genres;
-DROP TABLE IF EXISTS seats;
-DROP TABLE IF EXISTS seat_types;
-DROP TABLE IF EXISTS rooms;
-DROP TABLE IF EXISTS users;
-DROP TABLE IF EXISTS cinemas;
+-- =============================================================================
+-- SECTION 1: COMPLETE SCHEMA (67 TABLES)
+-- =============================================================================
 
--- -----------------------------------------------------------------------------
--- BƯỚC 2: TẠO CẤU TRÚC BẢNG (DDL SCHEMA)
--- -----------------------------------------------------------------------------
-
--- 1. Cụm rạp chiếu phim (Mỗi khu vực / thành phố 1 rạp đại diện)
-CREATE TABLE cinemas (
-    cinema_id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    cinema_name VARCHAR(150) NOT NULL,
-    address VARCHAR(255) NOT NULL,
-    city VARCHAR(100) NOT NULL,
-    phone VARCHAR(20) NOT NULL,
-    email VARCHAR(255) NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+-- Table: cinemas
+CREATE TABLE IF NOT EXISTS `cinemas` (
+  `cinema_id` bigint NOT NULL AUTO_INCREMENT,
+  `cinema_name` varchar(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `address` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `city` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `phone` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `email` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`cinema_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 2. Tài khoản người dùng (ADMIN, MANAGER, STAFF, CUSTOMER)
-CREATE TABLE users (
-    user_id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    full_name VARCHAR(100) NOT NULL,
-    email VARCHAR(255) NOT NULL UNIQUE,
-    phone VARCHAR(20) NOT NULL UNIQUE,
-    password_hash VARCHAR(255) NULL,
-    google_id VARCHAR(255) NULL UNIQUE,
-    role VARCHAR(20) NOT NULL,
-    cinema_id BIGINT NULL,
-    account_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    CONSTRAINT fk_users_cinema FOREIGN KEY (cinema_id) REFERENCES cinemas(cinema_id) ON DELETE SET NULL
+-- Table: users
+CREATE TABLE IF NOT EXISTS `users` (
+  `user_id` bigint NOT NULL AUTO_INCREMENT,
+  `full_name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `email` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `phone` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `password_hash` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `google_id` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `role` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `cinema_id` bigint DEFAULT NULL,
+  `account_status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE',
+  `last_login_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `avatar_url` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  PRIMARY KEY (`user_id`),
+  UNIQUE KEY `email` (`email`),
+  UNIQUE KEY `phone` (`phone`),
+  UNIQUE KEY `google_id` (`google_id`),
+  KEY `fk_users_cinema` (`cinema_id`),
+  CONSTRAINT `fk_users_cinema` FOREIGN KEY (`cinema_id`) REFERENCES `cinemas` (`cinema_id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 3. Phòng chiếu phim
-CREATE TABLE rooms (
-    room_id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    cinema_id BIGINT NOT NULL,
-    room_name VARCHAR(50) NOT NULL,
-    room_type VARCHAR(30) NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
-    CONSTRAINT fk_rooms_cinema FOREIGN KEY (cinema_id) REFERENCES cinemas(cinema_id) ON DELETE RESTRICT
+-- Table: promotions
+CREATE TABLE IF NOT EXISTS `promotions` (
+  `promotion_id` bigint NOT NULL AUTO_INCREMENT,
+  `promotion_name` varchar(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `voucher_code` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `discount_type` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `discount_value` decimal(12,2) NOT NULL,
+  `max_discount` decimal(12,2) DEFAULT NULL,
+  `min_order_amount` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `applicable_scope` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ALL',
+  `start_at` datetime NOT NULL,
+  `end_at` datetime NOT NULL,
+  `usage_limit` int DEFAULT NULL,
+  `usage_count` int NOT NULL DEFAULT '0',
+  `per_user_limit` int DEFAULT NULL,
+  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE',
+  `is_public` tinyint(1) NOT NULL DEFAULT '1',
+  `promotion_source` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'CAMPAIGN',
+  `target_user_id` bigint DEFAULT NULL,
+  `target_email` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `cinema_id` bigint DEFAULT NULL,
+  PRIMARY KEY (`promotion_id`),
+  UNIQUE KEY `voucher_code` (`voucher_code`),
+  KEY `fk_promotions_target_user` (`target_user_id`),
+  CONSTRAINT `fk_promotions_target_user` FOREIGN KEY (`target_user_id`) REFERENCES `users` (`user_id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 4. Loại ghế (STANDARD, VIP, SWEETBOX, IMAX, 4DX, RECLINER, WHEELCHAIR)
-CREATE TABLE seat_types (
-    seat_type_id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    type_name VARCHAR(50) NOT NULL UNIQUE,
-    shape_type VARCHAR(30) NOT NULL DEFAULT 'standard',
-    description TEXT NULL,
-    price_surcharge DECIMAL(12,2) NOT NULL DEFAULT 0.00
+-- Table: movies
+CREATE TABLE IF NOT EXISTS `movies` (
+  `movie_id` bigint NOT NULL AUTO_INCREMENT,
+  `title` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `synopsis` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `duration_minutes` smallint NOT NULL,
+  `age_rating` varchar(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `language` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `release_date` date NOT NULL,
+  `end_date` date DEFAULT NULL,
+  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'NOW_SHOWING',
+  `poster_url` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `banner_url` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `trailer_url` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`movie_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 5. Ghế vật lý trong phòng chiếu
-CREATE TABLE seats (
-    seat_id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    room_id BIGINT NOT NULL,
-    seat_type_id BIGINT NOT NULL,
-    seat_row VARCHAR(5) NOT NULL,
-    seat_number SMALLINT NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
-    pair_id VARCHAR(30) NULL,
-    CONSTRAINT fk_seats_room FOREIGN KEY (room_id) REFERENCES rooms(room_id) ON DELETE CASCADE,
-    CONSTRAINT fk_seats_type FOREIGN KEY (seat_type_id) REFERENCES seat_types(seat_type_id) ON DELETE RESTRICT,
-    CONSTRAINT uk_seats_room_row_number UNIQUE (room_id, seat_row, seat_number)
+-- Table: rooms
+CREATE TABLE IF NOT EXISTS `rooms` (
+  `room_id` bigint NOT NULL AUTO_INCREMENT,
+  `cinema_id` bigint NOT NULL,
+  `room_name` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `room_type` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE',
+  PRIMARY KEY (`room_id`),
+  KEY `fk_rooms_cinema` (`cinema_id`),
+  CONSTRAINT `fk_rooms_cinema` FOREIGN KEY (`cinema_id`) REFERENCES `cinemas` (`cinema_id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 6. Thể loại phim
-CREATE TABLE genres (
-    genre_id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    genre_name VARCHAR(50) NOT NULL UNIQUE,
-    description TEXT NULL
+-- Table: showtimes
+CREATE TABLE IF NOT EXISTS `showtimes` (
+  `showtime_id` bigint NOT NULL AUTO_INCREMENT,
+  `movie_id` bigint NOT NULL,
+  `room_id` bigint NOT NULL,
+  `start_at` datetime NOT NULL,
+  `end_at` datetime NOT NULL,
+  `base_price` decimal(12,2) NOT NULL,
+  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`showtime_id`),
+  KEY `fk_showtimes_movie` (`movie_id`),
+  KEY `idx_showtimes_schedule` (`room_id`,`start_at`,`end_at`,`status`),
+  CONSTRAINT `fk_showtimes_movie` FOREIGN KEY (`movie_id`) REFERENCES `movies` (`movie_id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_showtimes_room` FOREIGN KEY (`room_id`) REFERENCES `rooms` (`room_id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 7. Danh mục phim
-CREATE TABLE movies (
-    movie_id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    title VARCHAR(200) NOT NULL,
-    synopsis TEXT NULL,
-    duration_minutes SMALLINT NOT NULL,
-    age_rating VARCHAR(10) NOT NULL,
-    language VARCHAR(50) NOT NULL,
-    release_date DATE NOT NULL,
-    end_date DATE NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'NOW_SHOWING',
-    poster_url VARCHAR(500) NULL,
-    banner_url VARCHAR(500) NULL,
-    trailer_url VARCHAR(500) NULL,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+-- Table: bookings
+CREATE TABLE IF NOT EXISTS `bookings` (
+  `booking_id` bigint NOT NULL AUTO_INCREMENT,
+  `booking_code` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `user_id` bigint DEFAULT NULL,
+  `showtime_id` bigint DEFAULT NULL,
+  `cinema_id` bigint DEFAULT NULL,
+  `sold_by_staff_id` bigint DEFAULT NULL,
+  `promotion_id` bigint DEFAULT NULL,
+  `voucher_code_snapshot` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `promotion_discount_type_snapshot` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `promotion_discount_value_snapshot` decimal(12,2) DEFAULT NULL,
+  `promotion_max_discount_snapshot` decimal(12,2) DEFAULT NULL,
+  `promotion_end_at_snapshot` datetime DEFAULT NULL,
+  `snapshot_review_required` tinyint(1) NOT NULL DEFAULT '0',
+  `booking_channel` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `order_type` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'TICKET_ONLY',
+  `guest_name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `guest_email` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `guest_phone` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `ticket_subtotal` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `food_subtotal` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `subtotal` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `discount_amount` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `service_fee` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `total_amount` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `booking_status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'HOLDING',
+  `payment_deadline` datetime DEFAULT NULL,
+  `confirmed_at` datetime DEFAULT NULL,
+  `booked_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `expires_at` datetime DEFAULT NULL,
+  `cancelled_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`booking_id`),
+  UNIQUE KEY `booking_code` (`booking_code`),
+  KEY `fk_bookings_showtime` (`showtime_id`),
+  KEY `fk_bookings_promotion` (`promotion_id`),
+  KEY `idx_bookings_user_showtime` (`user_id`,`showtime_id`,`booking_status`,`booked_at`),
+  KEY `idx_bookings_staff_pos` (`sold_by_staff_id`,`booked_at`),
+  KEY `fk_bookings_cinema` (`cinema_id`),
+  CONSTRAINT `fk_bookings_cinema` FOREIGN KEY (`cinema_id`) REFERENCES `cinemas` (`cinema_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_bookings_promotion` FOREIGN KEY (`promotion_id`) REFERENCES `promotions` (`promotion_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_bookings_showtime` FOREIGN KEY (`showtime_id`) REFERENCES `showtimes` (`showtime_id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_bookings_staff` FOREIGN KEY (`sold_by_staff_id`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_bookings_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 8. Liên kết Phim - Thể loại
-CREATE TABLE movie_genres (
-    movie_id BIGINT NOT NULL,
-    genre_id BIGINT NOT NULL,
-    PRIMARY KEY (movie_id, genre_id),
-    CONSTRAINT fk_movie_genres_movie FOREIGN KEY (movie_id) REFERENCES movies(movie_id) ON DELETE CASCADE,
-    CONSTRAINT fk_movie_genres_genre FOREIGN KEY (genre_id) REFERENCES genres(genre_id) ON DELETE CASCADE
+-- Table: booking_checkin
+CREATE TABLE IF NOT EXISTS `booking_checkin` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `booking_id` bigint NOT NULL,
+  `staff_id` bigint DEFAULT NULL,
+  `checked_in_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `result` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'SUCCESS',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `booking_id` (`booking_id`),
+  KEY `fk_checkin_staff` (`staff_id`),
+  CONSTRAINT `fk_checkin_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`booking_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_checkin_staff` FOREIGN KEY (`staff_id`) REFERENCES `users` (`user_id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 9. Suất chiếu phim
-CREATE TABLE showtimes (
-    showtime_id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    movie_id BIGINT NOT NULL,
-    room_id BIGINT NOT NULL,
-    start_at DATETIME NOT NULL,
-    end_at DATETIME NOT NULL,
-    base_price DECIMAL(12,2) NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT fk_showtimes_movie FOREIGN KEY (movie_id) REFERENCES movies(movie_id) ON DELETE RESTRICT,
-    CONSTRAINT fk_showtimes_room FOREIGN KEY (room_id) REFERENCES rooms(room_id) ON DELETE RESTRICT
+-- Table: food_combo
+CREATE TABLE IF NOT EXISTS `food_combo` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `name` varchar(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `price` decimal(12,2) NOT NULL,
+  `image_url` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE',
+  `is_available` tinyint(1) NOT NULL DEFAULT '1',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 10. Kho trạng thái ghế theo từng suất chiếu
-CREATE TABLE showtime_seats (
-    showtime_seat_id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    showtime_id BIGINT NOT NULL,
-    seat_id BIGINT NOT NULL,
-    seat_status VARCHAR(20) NOT NULL DEFAULT 'AVAILABLE',
-    hold_token_hash VARCHAR(255) NULL,
-    held_by_user_id BIGINT NULL,
-    hold_session_id VARCHAR(100) NULL,
-    hold_expires_at DATETIME NULL,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    CONSTRAINT fk_showtime_seats_showtime FOREIGN KEY (showtime_id) REFERENCES showtimes(showtime_id) ON DELETE CASCADE,
-    CONSTRAINT fk_showtime_seats_seat FOREIGN KEY (seat_id) REFERENCES seats(seat_id) ON DELETE RESTRICT,
-    CONSTRAINT fk_showtime_seats_user FOREIGN KEY (held_by_user_id) REFERENCES users(user_id) ON DELETE SET NULL,
-    CONSTRAINT uk_showtime_seat UNIQUE (showtime_id, seat_id)
+-- Table: food_category
+CREATE TABLE IF NOT EXISTS `food_category` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 11. Mã giảm giá & Khuyến mãi (Voucher)
-CREATE TABLE promotions (
-    promotion_id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    cinema_id BIGINT NULL,
-    promotion_name VARCHAR(150) NOT NULL,
-    description TEXT NULL,
-    voucher_code VARCHAR(50) NULL UNIQUE,
-    discount_type VARCHAR(20) NOT NULL,
-    discount_value DECIMAL(12,2) NOT NULL,
-    max_discount DECIMAL(12,2) NULL,
-    min_order_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-    applicable_scope VARCHAR(30) NOT NULL DEFAULT 'ALL',
-    start_at DATETIME NOT NULL,
-    end_at DATETIME NOT NULL,
-    usage_limit INT NULL,
-    usage_count INT NOT NULL DEFAULT 0,
-    per_user_limit INT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
-    CONSTRAINT fk_promotions_cinema FOREIGN KEY (cinema_id) REFERENCES cinemas(cinema_id) ON DELETE SET NULL
+-- Table: food_item
+CREATE TABLE IF NOT EXISTS `food_item` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `category_id` bigint NOT NULL,
+  `name` varchar(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `price` decimal(12,2) NOT NULL,
+  `image_url` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE',
+  `is_available` tinyint(1) NOT NULL DEFAULT '1',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `fk_food_item_category` (`category_id`),
+  CONSTRAINT `fk_food_item_category` FOREIGN KEY (`category_id`) REFERENCES `food_category` (`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 12. Danh mục sản phẩm F&B dùng chung
-CREATE TABLE products (
-    product_id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    product_name VARCHAR(150) NOT NULL,
-    product_type VARCHAR(20) NOT NULL,
-    description TEXT NULL,
-    current_price DECIMAL(12,2) NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
+-- Table: booking_food_item
+CREATE TABLE IF NOT EXISTS `booking_food_item` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `booking_id` bigint NOT NULL,
+  `item_type` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `food_item_id` bigint DEFAULT NULL,
+  `variant_id` bigint DEFAULT NULL,
+  `combo_id` bigint DEFAULT NULL,
+  `product_name_snapshot` varchar(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `variant_name_snapshot` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `quantity` int NOT NULL,
+  `unit_price_snapshot` decimal(12,2) NOT NULL,
+  `subtotal` decimal(12,2) NOT NULL,
+  `discount_allocated` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `net_paid_amount` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `delivered_quantity` int NOT NULL DEFAULT '0',
+  `refunded_quantity` int NOT NULL DEFAULT '0',
+  `replacement_accepted_quantity` int NOT NULL DEFAULT '0',
+  `delivery_status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PENDING',
+  PRIMARY KEY (`id`),
+  KEY `fk_bfi_booking` (`booking_id`),
+  KEY `fk_bfi_food_item` (`food_item_id`),
+  KEY `fk_bfi_combo` (`combo_id`),
+  CONSTRAINT `fk_bfi_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`booking_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_bfi_combo` FOREIGN KEY (`combo_id`) REFERENCES `food_combo` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_bfi_food_item` FOREIGN KEY (`food_item_id`) REFERENCES `food_item` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 13. Đơn đặt vé / Đơn bán hàng (Bookings)
-CREATE TABLE bookings (
-    booking_id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    booking_code VARCHAR(40) NOT NULL UNIQUE,
-    user_id BIGINT NULL,
-    showtime_id BIGINT NOT NULL,
-    sold_by_staff_id BIGINT NULL,
-    promotion_id BIGINT NULL,
-    voucher_code_snapshot VARCHAR(50) NULL,
-    booking_channel VARCHAR(20) NOT NULL,
-    guest_name VARCHAR(100) NULL,
-    guest_email VARCHAR(255) NULL,
-    guest_phone VARCHAR(20) NULL,
-    ticket_subtotal DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-    food_subtotal DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-    subtotal DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-    discount_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-    service_fee DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-    total_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-    booking_status VARCHAR(20) NOT NULL DEFAULT 'HOLDING',
-    booked_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    payment_deadline DATETIME NULL,
-    confirmed_at DATETIME NULL,
-    expires_at DATETIME NULL,
-    cancelled_at DATETIME NULL,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    CONSTRAINT fk_bookings_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE SET NULL,
-    CONSTRAINT fk_bookings_showtime FOREIGN KEY (showtime_id) REFERENCES showtimes(showtime_id) ON DELETE RESTRICT,
-    CONSTRAINT fk_bookings_staff FOREIGN KEY (sold_by_staff_id) REFERENCES users(user_id) ON DELETE SET NULL,
-    CONSTRAINT fk_bookings_promotion FOREIGN KEY (promotion_id) REFERENCES promotions(promotion_id) ON DELETE SET NULL
+-- Table: food_variant
+CREATE TABLE IF NOT EXISTS `food_variant` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `food_item_id` bigint NOT NULL,
+  `name` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `price` decimal(12,2) NOT NULL,
+  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE',
+  PRIMARY KEY (`id`),
+  KEY `fk_food_variant_item` (`food_item_id`),
+  CONSTRAINT `fk_food_variant_item` FOREIGN KEY (`food_item_id`) REFERENCES `food_item` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 14. Bảng thanh toán (Payments)
-CREATE TABLE payments (
-    payment_id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    booking_id BIGINT NOT NULL,
-    order_code BIGINT NULL UNIQUE,
-    payment_link_id VARCHAR(100) NULL UNIQUE,
-    description VARCHAR(255) NULL,
-    payment_provider VARCHAR(30) NOT NULL,
-    payment_method VARCHAR(30) NOT NULL,
-    provider_transaction_id VARCHAR(150) NULL,
-    idempotency_key VARCHAR(100) NOT NULL UNIQUE,
-    amount DECIMAL(12,2) NOT NULL,
-    currency CHAR(3) NOT NULL DEFAULT 'VND',
-    payment_status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
-    qr_code_payload TEXT NULL,
-    checkout_url VARCHAR(500) NULL,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    paid_at DATETIME NULL,
-    expired_at DATETIME NULL,
-    CONSTRAINT fk_payments_booking FOREIGN KEY (booking_id) REFERENCES bookings(booking_id) ON DELETE CASCADE
+-- Table: food_combo_item
+CREATE TABLE IF NOT EXISTS `food_combo_item` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `combo_id` bigint NOT NULL,
+  `food_item_id` bigint NOT NULL,
+  `variant_id` bigint DEFAULT NULL,
+  `quantity` int NOT NULL DEFAULT '1',
+  PRIMARY KEY (`id`),
+  KEY `fk_combo_item_combo` (`combo_id`),
+  KEY `fk_combo_item_food` (`food_item_id`),
+  KEY `fk_combo_item_variant` (`variant_id`),
+  CONSTRAINT `fk_combo_item_combo` FOREIGN KEY (`combo_id`) REFERENCES `food_combo` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_combo_item_food` FOREIGN KEY (`food_item_id`) REFERENCES `food_item` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_combo_item_variant` FOREIGN KEY (`variant_id`) REFERENCES `food_variant` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 15. Chi tiết ghế đã chọn trong đơn hàng
-CREATE TABLE booking_seats (
-    booking_seat_id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    booking_id BIGINT NOT NULL,
-    showtime_seat_id BIGINT NOT NULL,
-    unit_price DECIMAL(12,2) NOT NULL,
-    seat_label_snapshot VARCHAR(20) NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'HOLDING',
-    active_seat_key BIGINT NULL UNIQUE,
-    CONSTRAINT fk_booking_seats_booking FOREIGN KEY (booking_id) REFERENCES bookings(booking_id) ON DELETE CASCADE,
-    CONSTRAINT fk_booking_seats_showtime_seat FOREIGN KEY (showtime_seat_id) REFERENCES showtime_seats(showtime_seat_id) ON DELETE RESTRICT
+-- Table: booking_food_item_component
+CREATE TABLE IF NOT EXISTS `booking_food_item_component` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `booking_food_item_id` bigint NOT NULL,
+  `booking_id` bigint NOT NULL,
+  `food_item_id` bigint DEFAULT NULL,
+  `variant_id` bigint DEFAULT NULL,
+  `food_combo_item_id` bigint DEFAULT NULL,
+  `component_name_snapshot` varchar(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `variant_name_snapshot` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `quantity_per_combo` int NOT NULL DEFAULT '1',
+  `total_quantity` int NOT NULL,
+  `catalog_unit_price_snapshot` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `allocated_unit_price` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `allocated_subtotal` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `discount_allocated` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `net_paid_amount` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `delivered_quantity` int NOT NULL DEFAULT '0',
+  `refunded_quantity` int NOT NULL DEFAULT '0',
+  `replacement_accepted_quantity` int NOT NULL DEFAULT '0',
+  `delivery_status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PENDING',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `fk_bfic_food_item` (`food_item_id`),
+  KEY `fk_bfic_variant` (`variant_id`),
+  KEY `fk_bfic_combo_item` (`food_combo_item_id`),
+  KEY `idx_bfic_bfi` (`booking_food_item_id`),
+  KEY `idx_bfic_booking` (`booking_id`),
+  CONSTRAINT `fk_bfic_bfi` FOREIGN KEY (`booking_food_item_id`) REFERENCES `booking_food_item` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_bfic_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`booking_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_bfic_combo_item` FOREIGN KEY (`food_combo_item_id`) REFERENCES `food_combo_item` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_bfic_food_item` FOREIGN KEY (`food_item_id`) REFERENCES `food_item` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_bfic_variant` FOREIGN KEY (`variant_id`) REFERENCES `food_variant` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 16. Vé điện tử phát hành cho từng ghế
-CREATE TABLE tickets (
-    ticket_id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    booking_id BIGINT NULL,
-    showtime_id BIGINT NULL,
-    seat_id BIGINT NULL,
-    booking_seat_id BIGINT NOT NULL UNIQUE,
-    ticket_code VARCHAR(50) NOT NULL UNIQUE,
-    qr_token_hash VARCHAR(255) NOT NULL UNIQUE,
-    price DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-    ticket_status VARCHAR(20) NOT NULL DEFAULT 'VALID',
-    issued_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    checked_in_at DATETIME NULL,
-    checked_in_by BIGINT NULL,
-    used_at DATETIME NULL,
-    CONSTRAINT fk_tickets_booking_seat FOREIGN KEY (booking_seat_id) REFERENCES booking_seats(booking_seat_id) ON DELETE CASCADE,
-    CONSTRAINT fk_tickets_staff FOREIGN KEY (checked_in_by) REFERENCES users(user_id) ON DELETE SET NULL
+-- Table: products
+CREATE TABLE IF NOT EXISTS `products` (
+  `product_id` bigint NOT NULL AUTO_INCREMENT,
+  `product_name` varchar(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `product_type` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `current_price` decimal(12,2) NOT NULL,
+  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE',
+  PRIMARY KEY (`product_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 17. Chi tiết bắp nước / combo theo đơn hàng (Legacy)
-CREATE TABLE booking_items (
-    booking_item_id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    booking_id BIGINT NOT NULL,
-    product_id BIGINT NOT NULL,
-    quantity INT NOT NULL,
-    unit_price DECIMAL(12,2) NOT NULL,
-    subtotal DECIMAL(12,2) NOT NULL,
-    CONSTRAINT fk_booking_items_booking FOREIGN KEY (booking_id) REFERENCES bookings(booking_id) ON DELETE CASCADE,
-    CONSTRAINT fk_booking_items_product FOREIGN KEY (product_id) REFERENCES products(product_id) ON DELETE RESTRICT
+-- Table: booking_items
+CREATE TABLE IF NOT EXISTS `booking_items` (
+  `booking_item_id` bigint NOT NULL AUTO_INCREMENT,
+  `booking_id` bigint NOT NULL,
+  `product_id` bigint NOT NULL,
+  `quantity` int NOT NULL,
+  `unit_price` decimal(12,2) NOT NULL,
+  `subtotal` decimal(12,2) NOT NULL,
+  PRIMARY KEY (`booking_item_id`),
+  KEY `fk_booking_items_booking` (`booking_id`),
+  KEY `fk_booking_items_product` (`product_id`),
+  CONSTRAINT `fk_booking_items_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`booking_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_booking_items_product` FOREIGN KEY (`product_id`) REFERENCES `products` (`product_id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 18. Yêu cầu liên hệ & Hỗ trợ khách hàng
-CREATE TABLE inquiries (
-    inquiry_id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    user_id BIGINT NULL,
-    cinema_id BIGINT NULL,
-    full_name VARCHAR(100) NOT NULL,
-    email VARCHAR(255) NOT NULL,
-    phone VARCHAR(20) NULL,
-    inquiry_topic VARCHAR(50) NOT NULL,
-    message TEXT NOT NULL,
-    inquiry_status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
-    assigned_to BIGINT NULL,
-    admin_response TEXT NULL,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    responded_at DATETIME NULL,
-    CONSTRAINT fk_inquiries_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE SET NULL,
-    CONSTRAINT fk_inquiries_assigned FOREIGN KEY (assigned_to) REFERENCES users(user_id) ON DELETE SET NULL,
-    CONSTRAINT fk_inquiries_cinema FOREIGN KEY (cinema_id) REFERENCES cinemas(cinema_id) ON DELETE SET NULL
+-- Table: booking_qr
+CREATE TABLE IF NOT EXISTS `booking_qr` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `booking_id` bigint NOT NULL,
+  `token_hash` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `token_encrypted` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `expires_at` datetime DEFAULT NULL,
+  `used_at` datetime DEFAULT NULL,
+  `revoked_at` datetime DEFAULT NULL,
+  `ticket_url` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `qr_image_path` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `booking_id` (`booking_id`),
+  UNIQUE KEY `token_hash` (`token_hash`),
+  CONSTRAINT `fk_booking_qr_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`booking_id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 19. Xác thực OTP & Đặt lại mật khẩu
-CREATE TABLE password_reset (
-    user_id BIGINT NOT NULL,
-    purpose VARCHAR(30) NOT NULL DEFAULT 'PASSWORD_RESET',
-    challenge_id CHAR(36) NOT NULL,
-    otp_hash CHAR(64) NULL,
-    status VARCHAR(20) NOT NULL,
-    failed_attempts INT NOT NULL DEFAULT 0,
-    resend_count INT NOT NULL DEFAULT 0,
-    send_count_in_window INT NOT NULL DEFAULT 0,
-    send_window_started_at DATETIME(6) NULL,
-    last_sent_at DATETIME(6) NULL,
-    otp_expires_at DATETIME(6) NULL,
-    locked_until DATETIME(6) NULL,
-    verified_at DATETIME(6) NULL,
-    reset_token_hash CHAR(64) NULL,
-    reset_token_expires_at DATETIME(6) NULL,
-    completed_at DATETIME(6) NULL,
-    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
-    PRIMARY KEY (user_id, purpose),
-    UNIQUE KEY uq_password_reset_challenge (challenge_id),
-    UNIQUE KEY uq_password_reset_token (reset_token_hash),
-    CONSTRAINT fk_password_reset_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
-    CONSTRAINT chk_password_reset_attempts CHECK (failed_attempts >= 0),
-    CONSTRAINT chk_password_reset_resend CHECK (resend_count >= 0),
-    CONSTRAINT chk_password_reset_purpose CHECK (purpose IN ('PASSWORD_RESET', 'EMAIL_VERIFICATION')),
-    CONSTRAINT chk_password_reset_status CHECK (status IN ('PENDING', 'SENT', 'VERIFIED', 'COMPLETED', 'EXPIRED', 'LOCKED', 'DELIVERY_FAILED', 'REVOKED'))
+-- Table: seat_types
+CREATE TABLE IF NOT EXISTS `seat_types` (
+  `seat_type_id` bigint NOT NULL AUTO_INCREMENT,
+  `type_name` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `price_surcharge` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `shape_type` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT 'standard',
+  PRIMARY KEY (`seat_type_id`),
+  UNIQUE KEY `type_name` (`type_name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 20. Bảng Danh mục F&B
-CREATE TABLE food_category (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    name VARCHAR(100) NOT NULL,
-    description TEXT,
-    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+-- Table: seats
+CREATE TABLE IF NOT EXISTS `seats` (
+  `seat_id` bigint NOT NULL AUTO_INCREMENT,
+  `room_id` bigint NOT NULL,
+  `seat_type_id` bigint NOT NULL,
+  `seat_row` varchar(5) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `seat_number` smallint NOT NULL,
+  `pair_id` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE',
+  PRIMARY KEY (`seat_id`),
+  UNIQUE KEY `uk_seats_room_row_number` (`room_id`,`seat_row`,`seat_number`),
+  KEY `fk_seats_type` (`seat_type_id`),
+  CONSTRAINT `fk_seats_room` FOREIGN KEY (`room_id`) REFERENCES `rooms` (`room_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_seats_type` FOREIGN KEY (`seat_type_id`) REFERENCES `seat_types` (`seat_type_id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 21. Bảng Món ăn / Đồ uống F&B
-CREATE TABLE food_item (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    category_id BIGINT NOT NULL,
-    name VARCHAR(150) NOT NULL,
-    description TEXT,
-    price DECIMAL(12,2) NOT NULL,
-    image_url VARCHAR(500) NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
-    is_available BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    CONSTRAINT fk_food_item_category FOREIGN KEY (category_id) REFERENCES food_category(id) ON DELETE RESTRICT
+-- Table: showtime_seats
+CREATE TABLE IF NOT EXISTS `showtime_seats` (
+  `showtime_seat_id` bigint NOT NULL AUTO_INCREMENT,
+  `showtime_id` bigint NOT NULL,
+  `seat_id` bigint NOT NULL,
+  `seat_status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'AVAILABLE',
+  `hold_token_hash` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `held_by_user_id` bigint DEFAULT NULL,
+  `hold_session_id` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `hold_expires_at` datetime DEFAULT NULL,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`showtime_seat_id`),
+  UNIQUE KEY `uk_showtime_seat` (`showtime_id`,`seat_id`),
+  KEY `fk_showtime_seats_seat` (`seat_id`),
+  KEY `fk_showtime_seats_user` (`held_by_user_id`),
+  KEY `idx_showtime_seats_lookup` (`showtime_id`,`seat_status`,`hold_expires_at`),
+  CONSTRAINT `fk_showtime_seats_seat` FOREIGN KEY (`seat_id`) REFERENCES `seats` (`seat_id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_showtime_seats_showtime` FOREIGN KEY (`showtime_id`) REFERENCES `showtimes` (`showtime_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_showtime_seats_user` FOREIGN KEY (`held_by_user_id`) REFERENCES `users` (`user_id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 22. Bảng Biến thể kích cỡ F&B (Size M, Size L)
-CREATE TABLE food_variant (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    food_item_id BIGINT NOT NULL,
-    name VARCHAR(50) NOT NULL,
-    price DECIMAL(12,2) NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
-    CONSTRAINT fk_food_variant_item FOREIGN KEY (food_item_id) REFERENCES food_item(id) ON DELETE CASCADE
+-- Table: booking_seats
+CREATE TABLE IF NOT EXISTS `booking_seats` (
+  `booking_seat_id` bigint NOT NULL AUTO_INCREMENT,
+  `booking_id` bigint NOT NULL,
+  `showtime_seat_id` bigint NOT NULL,
+  `unit_price` decimal(12,2) NOT NULL,
+  `gross_price` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `discount_allocated` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `net_paid_amount` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `seat_label_snapshot` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'HOLDING',
+  `active_seat_key` bigint DEFAULT NULL,
+  PRIMARY KEY (`booking_seat_id`),
+  UNIQUE KEY `active_seat_key` (`active_seat_key`),
+  KEY `fk_booking_seats_booking` (`booking_id`),
+  KEY `idx_booking_seats_seat` (`showtime_seat_id`,`status`),
+  CONSTRAINT `fk_booking_seats_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`booking_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_booking_seats_showtime_seat` FOREIGN KEY (`showtime_seat_id`) REFERENCES `showtime_seats` (`showtime_seat_id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 23. Bảng Combo F&B
-CREATE TABLE food_combo (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    name VARCHAR(150) NOT NULL,
-    description TEXT,
-    price DECIMAL(12,2) NOT NULL,
-    image_url VARCHAR(500) NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
-    is_available BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+-- Table: customer_bank_accounts
+CREATE TABLE IF NOT EXISTS `customer_bank_accounts` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `user_id` bigint NOT NULL,
+  `bank_bin` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `bank_name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `account_number_encrypted` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `account_number_masked` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `account_number_hash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `account_holder_name` varchar(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `note` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `is_default` tinyint(1) NOT NULL DEFAULT '0',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_cba_user_bin_hash` (`user_id`,`bank_bin`,`account_number_hash`),
+  KEY `idx_cba_user_default` (`user_id`,`is_default`,`updated_at`),
+  CONSTRAINT `fk_cba_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 24. Chi tiết thành phần của Combo F&B
-CREATE TABLE food_combo_item (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    combo_id BIGINT NOT NULL,
-    food_item_id BIGINT NOT NULL,
-    variant_id BIGINT NULL,
-    quantity INT NOT NULL DEFAULT 1,
-    CONSTRAINT fk_combo_item_combo FOREIGN KEY (combo_id) REFERENCES food_combo(id) ON DELETE CASCADE,
-    CONSTRAINT fk_combo_item_food FOREIGN KEY (food_item_id) REFERENCES food_item(id) ON DELETE CASCADE,
-    CONSTRAINT fk_combo_item_variant FOREIGN KEY (variant_id) REFERENCES food_variant(id) ON DELETE SET NULL
+-- Table: incident_reports
+CREATE TABLE IF NOT EXISTS `incident_reports` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `incident_code` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `cinema_id` bigint NOT NULL,
+  `showtime_id` bigint DEFAULT NULL,
+  `room_id` bigint DEFAULT NULL,
+  `booking_id` bigint DEFAULT NULL,
+  `booking_food_item_id` bigint DEFAULT NULL,
+  `booking_food_item_component_id` bigint DEFAULT NULL,
+  `incident_group` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `incident_type` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `severity` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'MEDIUM',
+  `title` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `evidence_url` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `affected_quantity` int DEFAULT NULL,
+  `occurred_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `customer_notified_at` datetime DEFAULT NULL,
+  `reported_by_staff_id` bigint NOT NULL,
+  `status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PENDING_VERIFICATION',
+  `manager_verified_by` bigint DEFAULT NULL,
+  `manager_decision` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `manager_note` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `manager_decided_at` datetime DEFAULT NULL,
+  `appealed_at` datetime DEFAULT NULL,
+  `appealed_by` bigint DEFAULT NULL,
+  `appeal_reason` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `admin_resolved_by` bigint DEFAULT NULL,
+  `admin_decision` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `admin_note` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `admin_resolved_at` datetime DEFAULT NULL,
+  `final_conclusion` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PENDING',
+  `updated_by` bigint DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `cause_classification` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `affected_product_label` varchar(200) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `implicated_staff_user_id` bigint DEFAULT NULL,
+  `implicated_staff_name_snapshot` varchar(150) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `implicated_staff_role_snapshot` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `shift_info` varchar(120) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `pos_transaction_ref` varchar(120) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `order_created_at_snapshot` datetime DEFAULT NULL,
+  `preparation_time_snapshot` datetime DEFAULT NULL,
+  `delivery_time_snapshot` datetime DEFAULT NULL,
+  `staff_explanation` text COLLATE utf8mb4_unicode_ci,
+  `staff_explanation_requested_at` datetime DEFAULT NULL,
+  `staff_explanation_submitted_at` datetime DEFAULT NULL,
+  `witness_info` text COLLATE utf8mb4_unicode_ci,
+  `manager_findings` text COLLATE utf8mb4_unicode_ci,
+  `compensation_decision` varchar(60) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `linked_refund_request_id` bigint DEFAULT NULL,
+  `missing_evidence_notes` text COLLATE utf8mb4_unicode_ci,
+  `hr_accountability_status` varchar(40) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `discovered_at` datetime DEFAULT NULL,
+  `confirmed_at` datetime DEFAULT NULL,
+  `confirmed_by_user_id` bigint DEFAULT NULL,
+  `customer_facing_explanation` text COLLATE utf8mb4_unicode_ci,
+  `responsible_department` varchar(80) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `mass_incident_lifecycle_status` varchar(40) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `first_notice_sent_at` datetime DEFAULT NULL,
+  `notice_minutes_before_showtime` int DEFAULT NULL,
+  `internal_waste_cost_vnd` decimal(12,2) NOT NULL DEFAULT '0.00',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `incident_code` (`incident_code`),
+  KEY `fk_ir_room` (`room_id`),
+  KEY `fk_ir_bfi` (`booking_food_item_id`),
+  KEY `fk_ir_bfic` (`booking_food_item_component_id`),
+  KEY `fk_ir_reporter` (`reported_by_staff_id`),
+  KEY `fk_ir_mgr` (`manager_verified_by`),
+  KEY `fk_ir_appealer` (`appealed_by`),
+  KEY `fk_ir_admin` (`admin_resolved_by`),
+  KEY `idx_ir_cinema_status` (`cinema_id`,`status`,`created_at`),
+  KEY `idx_ir_showtime_status` (`showtime_id`,`status`),
+  KEY `idx_ir_booking` (`booking_id`),
+  KEY `fk_ir_updated_by` (`updated_by`),
+  KEY `idx_ir_mass_lifecycle` (`mass_incident_lifecycle_status`,`cinema_id`),
+  CONSTRAINT `fk_ir_admin` FOREIGN KEY (`admin_resolved_by`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_ir_appealer` FOREIGN KEY (`appealed_by`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_ir_bfi` FOREIGN KEY (`booking_food_item_id`) REFERENCES `booking_food_item` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_ir_bfic` FOREIGN KEY (`booking_food_item_component_id`) REFERENCES `booking_food_item_component` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_ir_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`booking_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_ir_cinema` FOREIGN KEY (`cinema_id`) REFERENCES `cinemas` (`cinema_id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_ir_mgr` FOREIGN KEY (`manager_verified_by`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_ir_reporter` FOREIGN KEY (`reported_by_staff_id`) REFERENCES `users` (`user_id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_ir_room` FOREIGN KEY (`room_id`) REFERENCES `rooms` (`room_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_ir_showtime` FOREIGN KEY (`showtime_id`) REFERENCES `showtimes` (`showtime_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_ir_updated_by` FOREIGN KEY (`updated_by`) REFERENCES `users` (`user_id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 25. Kho số lượng tồn F&B
-CREATE TABLE food_inventory (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    food_item_id BIGINT NOT NULL UNIQUE,
-    on_hand_quantity INT NOT NULL DEFAULT 100,
-    reserved_quantity INT NOT NULL DEFAULT 0,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    CONSTRAINT fk_inventory_food_item FOREIGN KEY (food_item_id) REFERENCES food_item(id) ON DELETE CASCADE
+-- Table: refund_requests
+CREATE TABLE IF NOT EXISTS `refund_requests` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `request_code` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `booking_id` bigint NOT NULL,
+  `cinema_id` bigint NOT NULL,
+  `customer_user_id` bigint DEFAULT NULL,
+  `customer_name` varchar(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `customer_phone` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `purchase_email` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `submitted_order_code` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `incident_report_id` bigint DEFAULT NULL,
+  `reason_category` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `evidence_url` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `to_bin` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `to_bank_name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `to_account_number_encrypted` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `to_account_number_masked` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `to_account_number_hash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `account_holder_name` varchar(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `bank_note` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `saved_bank_account_id` bigint DEFAULT NULL,
+  `requested_cash_total` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `approved_cash_total` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `approved_voucher_total` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `request_status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PENDING_REVIEW',
+  `payout_status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'NOT_REQUIRED',
+  `voucher_status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'NOT_REQUIRED',
+  `workflow_status` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'REQUESTED',
+  `refund_method` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'BANK_PAYOUT',
+  `original_payment_id` bigint DEFAULT NULL,
+  `original_payment_ref` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `refund_deadline_at` datetime DEFAULT NULL,
+  `deadline_basis` varchar(40) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `deadline_exceeded` tinyint(1) NOT NULL DEFAULT '0',
+  `deadline_exception_by` bigint DEFAULT NULL,
+  `deadline_exception_reason` text COLLATE utf8mb4_unicode_ci,
+  `deadline_exception_at` datetime DEFAULT NULL,
+  `reviewed_by` bigint DEFAULT NULL,
+  `reviewed_at` datetime DEFAULT NULL,
+  `rejected_at` datetime DEFAULT NULL,
+  `appeal_deadline_at` datetime DEFAULT NULL,
+  `decision_note` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `internal_note` text COLLATE utf8mb4_unicode_ci,
+  `payout_decided_by` bigint DEFAULT NULL,
+  `payout_decided_at` datetime DEFAULT NULL,
+  `payout_decision_note` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `fee_assessment_status` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `fee_amount_vnd` bigint NOT NULL DEFAULT '0',
+  `payout_blocked_reason` text COLLATE utf8mb4_unicode_ci,
+  `recipient_snapshot_json` text COLLATE utf8mb4_unicode_ci,
+  `recipient_snapshot_hash` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `limit_override_applied` tinyint(1) NOT NULL DEFAULT '0',
+  `limit_override_by` bigint DEFAULT NULL,
+  `limit_override_reason` text COLLATE utf8mb4_unicode_ci,
+  `limit_override_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `request_code` (`request_code`),
+  KEY `fk_rr_customer` (`customer_user_id`),
+  KEY `fk_rr_incident` (`incident_report_id`),
+  KEY `fk_rr_reviewer` (`reviewed_by`),
+  KEY `idx_rr_cinema_status` (`cinema_id`,`request_status`,`created_at`),
+  KEY `idx_rr_booking` (`booking_id`),
+  KEY `idx_rr_email_code` (`purchase_email`,`request_code`),
+  KEY `fk_rr_payout_decider` (`payout_decided_by`),
+  KEY `idx_rr_payout_queue` (`request_status`,`payout_status`,`created_at`),
+  KEY `fk_rr_saved_bank` (`saved_bank_account_id`),
+  KEY `idx_rr_workflow_status` (`workflow_status`,`cinema_id`,`created_at`),
+  CONSTRAINT `fk_rr_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`booking_id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_rr_cinema` FOREIGN KEY (`cinema_id`) REFERENCES `cinemas` (`cinema_id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_rr_customer` FOREIGN KEY (`customer_user_id`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_rr_incident` FOREIGN KEY (`incident_report_id`) REFERENCES `incident_reports` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_rr_payout_decider` FOREIGN KEY (`payout_decided_by`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_rr_reviewer` FOREIGN KEY (`reviewed_by`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_rr_saved_bank` FOREIGN KEY (`saved_bank_account_id`) REFERENCES `customer_bank_accounts` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 26. Chi tiết bắp nước trong đơn hàng (Unified Booking Food Item)
-CREATE TABLE booking_food_item (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    booking_id BIGINT NOT NULL,
-    item_type VARCHAR(20) NOT NULL,
-    food_item_id BIGINT NULL,
-    variant_id BIGINT NULL,
-    combo_id BIGINT NULL,
-    product_name_snapshot VARCHAR(150) NOT NULL,
-    variant_name_snapshot VARCHAR(100) NULL,
-    quantity INT NOT NULL,
-    unit_price_snapshot DECIMAL(12,2) NOT NULL,
-    subtotal DECIMAL(12,2) NOT NULL,
-    CONSTRAINT fk_bfi_booking FOREIGN KEY (booking_id) REFERENCES bookings(booking_id) ON DELETE CASCADE,
-    CONSTRAINT fk_bfi_food_item FOREIGN KEY (food_item_id) REFERENCES food_item(id) ON DELETE SET NULL,
-    CONSTRAINT fk_bfi_combo FOREIGN KEY (combo_id) REFERENCES food_combo(id) ON DELETE SET NULL
+-- Table: email_outbox
+CREATE TABLE IF NOT EXISTS `email_outbox` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `booking_id` bigint DEFAULT NULL,
+  `refund_request_id` bigint DEFAULT NULL,
+  `recipient_email` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `email_type` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'BOOKING_CONFIRMATION',
+  `subject` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `body_html` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `dedup_key` varchar(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PENDING',
+  `retry_count` int NOT NULL DEFAULT '0',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `sent_at` datetime DEFAULT NULL,
+  `last_error` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `incident_id` bigint DEFAULT NULL,
+  `template_version` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `last_attempt_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_email_outbox_dedup` (`dedup_key`),
+  KEY `fk_outbox_booking` (`booking_id`),
+  KEY `fk_eo_refund_request` (`refund_request_id`),
+  KEY `idx_email_outbox_incident_status` (`incident_id`,`status`),
+  CONSTRAINT `fk_eo_refund_request` FOREIGN KEY (`refund_request_id`) REFERENCES `refund_requests` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_outbox_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`booking_id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 27. Webhook thanh toán (Idempotency chống trùng lặp)
-CREATE TABLE payment_webhook_event (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    payment_id BIGINT NULL,
-    order_code BIGINT NOT NULL,
-    transaction_reference VARCHAR(150) NULL,
-    event_fingerprint VARCHAR(255) NOT NULL UNIQUE,
-    signature_verified BOOLEAN NOT NULL DEFAULT FALSE,
-    received_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    processed_at DATETIME NULL,
-    processing_status VARCHAR(30) NOT NULL DEFAULT 'PENDING'
+-- Table: fnb_compensation_cases
+CREATE TABLE IF NOT EXISTS `fnb_compensation_cases` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `case_code` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `cinema_id` bigint NOT NULL,
+  `booking_id` bigint NOT NULL,
+  `booking_food_item_id` bigint DEFAULT NULL,
+  `booking_food_item_component_id` bigint DEFAULT NULL,
+  `affected_item_label` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `affected_quantity` int NOT NULL DEFAULT '1',
+  `issue_type` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'REPORTED',
+  `compensation_type` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'NONE',
+  `offered_substitute_description` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `customer_decision` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `customer_decision_note` text COLLATE utf8mb4_unicode_ci,
+  `customer_decided_at` datetime DEFAULT NULL,
+  `replacement_scheduled_at` datetime DEFAULT NULL,
+  `replacement_completed_at` datetime DEFAULT NULL,
+  `food_safety_alert` tinyint(1) NOT NULL DEFAULT '0',
+  `requires_component_pricing_investigation` tinyint(1) NOT NULL DEFAULT '0',
+  `linked_refund_request_id` bigint DEFAULT NULL,
+  `linked_incident_id` bigint DEFAULT NULL,
+  `documented_exception_reason` text COLLATE utf8mb4_unicode_ci,
+  `reported_by_user_id` bigint DEFAULT NULL,
+  `verified_by_manager_id` bigint DEFAULT NULL,
+  `manager_note` text COLLATE utf8mb4_unicode_ci,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `case_code` (`case_code`),
+  KEY `fk_fcc_refund` (`linked_refund_request_id`),
+  KEY `fk_fcc_incident` (`linked_incident_id`),
+  KEY `idx_fcc_cinema_status` (`cinema_id`,`status`),
+  KEY `idx_fcc_booking` (`booking_id`),
+  KEY `idx_fcc_issue` (`issue_type`,`status`),
+  CONSTRAINT `fk_fcc_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`booking_id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_fcc_cinema` FOREIGN KEY (`cinema_id`) REFERENCES `cinemas` (`cinema_id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_fcc_incident` FOREIGN KEY (`linked_incident_id`) REFERENCES `incident_reports` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_fcc_refund` FOREIGN KEY (`linked_refund_request_id`) REFERENCES `refund_requests` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 28. Mã QR đơn hàng
-CREATE TABLE booking_qr (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    booking_id BIGINT NOT NULL UNIQUE,
-    token_hash VARCHAR(128) NOT NULL UNIQUE,
-    token_encrypted TEXT NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    expires_at DATETIME NULL,
-    CONSTRAINT fk_booking_qr_booking FOREIGN KEY (booking_id) REFERENCES bookings(booking_id) ON DELETE CASCADE
+-- Table: fnb_policy_configs
+CREATE TABLE IF NOT EXISTS `fnb_policy_configs` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `config_key` varchar(80) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `config_value` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `description` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `updated_by_admin_id` bigint DEFAULT NULL,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `config_key` (`config_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 29. Lịch sử check-in vé
-CREATE TABLE booking_checkin (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    booking_id BIGINT NOT NULL UNIQUE,
-    staff_id BIGINT NULL,
-    checked_in_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    result VARCHAR(30) NOT NULL DEFAULT 'SUCCESS',
-    CONSTRAINT fk_checkin_booking FOREIGN KEY (booking_id) REFERENCES bookings(booking_id) ON DELETE CASCADE,
-    CONSTRAINT fk_checkin_staff FOREIGN KEY (staff_id) REFERENCES users(user_id) ON DELETE SET NULL
+-- Table: food_fulfillment
+CREATE TABLE IF NOT EXISTS `food_fulfillment` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `booking_id` bigint NOT NULL,
+  `cinema_id` bigint DEFAULT NULL,
+  `status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'QUEUED',
+  `fulfillment_type` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'COUNTER_PICKUP',
+  `pickup_location` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `assigned_staff_id` bigint DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `preparing_at` datetime DEFAULT NULL,
+  `ready_at` datetime DEFAULT NULL,
+  `picked_up_at` datetime DEFAULT NULL,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `note` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `booking_id` (`booking_id`),
+  KEY `fk_ff_staff` (`assigned_staff_id`),
+  KEY `fk_ff_cinema` (`cinema_id`),
+  CONSTRAINT `fk_ff_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`booking_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_ff_cinema` FOREIGN KEY (`cinema_id`) REFERENCES `cinemas` (`cinema_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_ff_staff` FOREIGN KEY (`assigned_staff_id`) REFERENCES `users` (`user_id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 30. Trạng thái chuẩn bị F&B tại quầy
-CREATE TABLE food_fulfillment (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    booking_id BIGINT NOT NULL UNIQUE,
-    status VARCHAR(20) NOT NULL DEFAULT 'QUEUED',
-    fulfillment_type VARCHAR(30) NOT NULL DEFAULT 'COUNTER_PICKUP',
-    pickup_location VARCHAR(100) NULL,
-    assigned_staff_id BIGINT NULL,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    preparing_at DATETIME NULL,
-    ready_at DATETIME NULL,
-    picked_up_at DATETIME NULL,
-    note TEXT NULL,
-    CONSTRAINT fk_ff_booking FOREIGN KEY (booking_id) REFERENCES bookings(booking_id) ON DELETE CASCADE,
-    CONSTRAINT fk_ff_staff FOREIGN KEY (assigned_staff_id) REFERENCES users(user_id) ON DELETE SET NULL
+-- Table: food_fulfillment_history
+CREATE TABLE IF NOT EXISTS `food_fulfillment_history` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `food_fulfillment_id` bigint NOT NULL,
+  `booking_id` bigint NOT NULL,
+  `booking_food_item_id` bigint DEFAULT NULL,
+  `booking_food_item_component_id` bigint DEFAULT NULL,
+  `action_type` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `previous_status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `new_status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `quantity_affected` int NOT NULL DEFAULT '0',
+  `delivered_item_name_snapshot` varchar(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `wrong_item_description` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `replacement_description` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `customer_accepted_replacement` tinyint(1) DEFAULT NULL,
+  `staff_id` bigint DEFAULT NULL,
+  `note` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `evidence_url` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `fk_ffh_bfi` (`booking_food_item_id`),
+  KEY `fk_ffh_bfic` (`booking_food_item_component_id`),
+  KEY `fk_ffh_staff` (`staff_id`),
+  KEY `idx_ffh_ff_created` (`food_fulfillment_id`,`created_at`),
+  KEY `idx_ffh_booking_created` (`booking_id`,`created_at`),
+  CONSTRAINT `fk_ffh_bfi` FOREIGN KEY (`booking_food_item_id`) REFERENCES `booking_food_item` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_ffh_bfic` FOREIGN KEY (`booking_food_item_component_id`) REFERENCES `booking_food_item_component` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_ffh_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`booking_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_ffh_ff` FOREIGN KEY (`food_fulfillment_id`) REFERENCES `food_fulfillment` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_ffh_staff` FOREIGN KEY (`staff_id`) REFERENCES `users` (`user_id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 31. Hòm thư gửi email xác nhận vé
-CREATE TABLE email_outbox (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    booking_id BIGINT NOT NULL,
-    recipient_email VARCHAR(255) NOT NULL,
-    email_type VARCHAR(50) NOT NULL DEFAULT 'BOOKING_CONFIRMATION',
-    status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
-    retry_count INT NOT NULL DEFAULT 0,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    sent_at DATETIME NULL,
-    last_error TEXT NULL,
-    CONSTRAINT fk_outbox_booking FOREIGN KEY (booking_id) REFERENCES bookings(booking_id) ON DELETE CASCADE
+-- Table: food_inventory
+CREATE TABLE IF NOT EXISTS `food_inventory` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `food_item_id` bigint NOT NULL,
+  `on_hand_quantity` int NOT NULL DEFAULT '100',
+  `reserved_quantity` int NOT NULL DEFAULT '0',
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `food_item_id` (`food_item_id`),
+  CONSTRAINT `fk_inventory_food_item` FOREIGN KEY (`food_item_id`) REFERENCES `food_item` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- -----------------------------------------------------------------------------
--- CHỈ MỤC TỐI ƯU HIỆU NĂNG TRUY VẤN
--- -----------------------------------------------------------------------------
-CREATE INDEX idx_showtimes_schedule ON showtimes (room_id, start_at, end_at, status);
-CREATE INDEX idx_showtime_seats_lookup ON showtime_seats (showtime_id, seat_status, hold_expires_at);
-CREATE INDEX idx_bookings_user_showtime ON bookings (user_id, showtime_id, booking_status, booked_at);
-CREATE INDEX idx_bookings_staff_pos ON bookings (sold_by_staff_id, booked_at);
-CREATE INDEX idx_payments_lookup ON payments (booking_id, payment_status, created_at);
-CREATE INDEX idx_booking_seats_seat ON booking_seats (showtime_seat_id, status);
-CREATE INDEX idx_movie_genres_genre ON movie_genres (genre_id, movie_id);
-CREATE INDEX idx_inquiries_status ON inquiries (inquiry_status, created_at);
-CREATE INDEX idx_inquiries_user ON inquiries (user_id);
-CREATE INDEX idx_inquiries_assigned ON inquiries (assigned_to);
+-- Table: genres
+CREATE TABLE IF NOT EXISTS `genres` (
+  `genre_id` bigint NOT NULL AUTO_INCREMENT,
+  `genre_name` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  PRIMARY KEY (`genre_id`),
+  UNIQUE KEY `genre_name` (`genre_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: incident_affected_bookings
+CREATE TABLE IF NOT EXISTS `incident_affected_bookings` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `incident_report_id` bigint NOT NULL,
+  `booking_id` bigint NOT NULL,
+  `showtime_id` bigint NOT NULL,
+  `refund_request_id` bigint DEFAULT NULL,
+  `ticket_count` int NOT NULL DEFAULT '0',
+  `ticket_eligible_cash_vnd` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `fnb_eligible_cash_vnd` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `eligible_voucher_vnd` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `fnb_fulfillment_case` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'NONE',
+  `internal_waste_cost_vnd` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `exclusion_note` text COLLATE utf8mb4_unicode_ci,
+  `customer_notified_at` datetime DEFAULT NULL,
+  `email_outbox_id` bigint DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_incident_affected_booking` (`incident_report_id`,`booking_id`),
+  KEY `idx_iab_refund` (`refund_request_id`),
+  KEY `idx_iab_booking` (`booking_id`),
+  CONSTRAINT `fk_iab_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`booking_id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_iab_incident` FOREIGN KEY (`incident_report_id`) REFERENCES `incident_reports` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_iab_refund` FOREIGN KEY (`refund_request_id`) REFERENCES `refund_requests` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: incident_affected_showtimes
+CREATE TABLE IF NOT EXISTS `incident_affected_showtimes` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `incident_report_id` bigint NOT NULL,
+  `showtime_id` bigint NOT NULL,
+  `cinema_id` bigint NOT NULL,
+  `movie_id` bigint DEFAULT NULL,
+  `room_id` bigint DEFAULT NULL,
+  `scheduled_start_at` datetime DEFAULT NULL,
+  `scheduled_end_at` datetime DEFAULT NULL,
+  `previous_showtime_status` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `cancelled_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_incident_affected_showtime` (`incident_report_id`,`showtime_id`),
+  KEY `idx_ias_showtime` (`showtime_id`),
+  KEY `idx_ias_cinema_start` (`cinema_id`,`scheduled_start_at`),
+  CONSTRAINT `fk_ias_incident` FOREIGN KEY (`incident_report_id`) REFERENCES `incident_reports` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_ias_showtime` FOREIGN KEY (`showtime_id`) REFERENCES `showtimes` (`showtime_id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: incident_verifications
+CREATE TABLE IF NOT EXISTS `incident_verifications` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `incident_report_id` bigint NOT NULL,
+  `actor_user_id` bigint NOT NULL,
+  `actor_role` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `action` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `decision` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `comment` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `evidence_url` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `fk_iv_actor` (`actor_user_id`),
+  KEY `idx_iv_incident_created` (`incident_report_id`,`created_at`),
+  CONSTRAINT `fk_iv_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`user_id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_iv_incident` FOREIGN KEY (`incident_report_id`) REFERENCES `incident_reports` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: inquiries
+CREATE TABLE IF NOT EXISTS `inquiries` (
+  `inquiry_id` bigint NOT NULL AUTO_INCREMENT,
+  `user_id` bigint DEFAULT NULL,
+  `full_name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `email` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `phone` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `inquiry_topic` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `message` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `inquiry_status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PENDING',
+  `assigned_to` bigint DEFAULT NULL,
+  `admin_response` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `responded_at` datetime DEFAULT NULL,
+  `cinema_id` bigint DEFAULT NULL,
+  PRIMARY KEY (`inquiry_id`),
+  KEY `idx_inquiries_status` (`inquiry_status`,`created_at`),
+  KEY `idx_inquiries_user` (`user_id`),
+  KEY `idx_inquiries_assigned` (`assigned_to`),
+  CONSTRAINT `fk_inquiries_assigned` FOREIGN KEY (`assigned_to`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_inquiries_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: manager_cinema_assignments
+CREATE TABLE IF NOT EXISTS `manager_cinema_assignments` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `manager_user_id` bigint NOT NULL,
+  `cinema_id` bigint NOT NULL,
+  `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE',
+  `active_pair_lock` varchar(80) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `effective_start_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `effective_end_at` datetime DEFAULT NULL,
+  `assigned_by_admin_id` bigint DEFAULT NULL,
+  `ended_by_admin_id` bigint DEFAULT NULL,
+  `assignment_reason` text COLLATE utf8mb4_unicode_ci,
+  `end_reason` text COLLATE utf8mb4_unicode_ci,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_mca_active_pair` (`active_pair_lock`),
+  KEY `fk_mca_assigned_by` (`assigned_by_admin_id`),
+  KEY `fk_mca_ended_by` (`ended_by_admin_id`),
+  KEY `idx_mca_manager_status` (`manager_user_id`,`status`),
+  KEY `idx_mca_cinema_status` (`cinema_id`,`status`),
+  KEY `idx_mca_created` (`created_at` DESC),
+  CONSTRAINT `fk_mca_assigned_by` FOREIGN KEY (`assigned_by_admin_id`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_mca_cinema` FOREIGN KEY (`cinema_id`) REFERENCES `cinemas` (`cinema_id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_mca_ended_by` FOREIGN KEY (`ended_by_admin_id`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_mca_manager` FOREIGN KEY (`manager_user_id`) REFERENCES `users` (`user_id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: manager_handovers
+CREATE TABLE IF NOT EXISTS `manager_handovers` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `handover_code` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `cinema_id` bigint NOT NULL,
+  `outgoing_manager_id` bigint DEFAULT NULL,
+  `incoming_manager_id` bigint DEFAULT NULL,
+  `incoming_admin_id` bigint DEFAULT NULL,
+  `handover_type` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `effective_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `performed_by_admin_id` bigint NOT NULL,
+  `reason` text COLLATE utf8mb4_unicode_ci NOT NULL,
+  `pending_refunds_count` int NOT NULL DEFAULT '0',
+  `under_verification_count` int NOT NULL DEFAULT '0',
+  `waiting_info_count` int NOT NULL DEFAULT '0',
+  `awaiting_payout_count` int NOT NULL DEFAULT '0',
+  `pending_appeals_count` int NOT NULL DEFAULT '0',
+  `active_incidents_count` int NOT NULL DEFAULT '0',
+  `processing_payouts_count` int NOT NULL DEFAULT '0',
+  `unknown_payouts_count` int NOT NULL DEFAULT '0',
+  `failed_payouts_count` int NOT NULL DEFAULT '0',
+  `snapshot_json` longtext COLLATE utf8mb4_unicode_ci,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `handover_code` (`handover_code`),
+  KEY `fk_mh_incoming_adm` (`incoming_admin_id`),
+  KEY `fk_mh_performed_by` (`performed_by_admin_id`),
+  KEY `idx_mh_cinema_created` (`cinema_id`,`created_at` DESC),
+  KEY `idx_mh_outgoing` (`outgoing_manager_id`),
+  KEY `idx_mh_incoming` (`incoming_manager_id`),
+  CONSTRAINT `fk_mh_cinema` FOREIGN KEY (`cinema_id`) REFERENCES `cinemas` (`cinema_id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_mh_incoming_adm` FOREIGN KEY (`incoming_admin_id`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_mh_incoming_mgr` FOREIGN KEY (`incoming_manager_id`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_mh_outgoing` FOREIGN KEY (`outgoing_manager_id`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_mh_performed_by` FOREIGN KEY (`performed_by_admin_id`) REFERENCES `users` (`user_id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: movie_genres
+CREATE TABLE IF NOT EXISTS `movie_genres` (
+  `movie_id` bigint NOT NULL,
+  `genre_id` bigint NOT NULL,
+  PRIMARY KEY (`movie_id`,`genre_id`),
+  KEY `idx_movie_genres_genre` (`genre_id`,`movie_id`),
+  CONSTRAINT `fk_movie_genres_genre` FOREIGN KEY (`genre_id`) REFERENCES `genres` (`genre_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_movie_genres_movie` FOREIGN KEY (`movie_id`) REFERENCES `movies` (`movie_id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: movie_reviews
+CREATE TABLE IF NOT EXISTS `movie_reviews` (
+  `review_id` bigint NOT NULL AUTO_INCREMENT,
+  `movie_id` bigint NOT NULL,
+  `user_id` bigint NOT NULL,
+  `rating` tinyint DEFAULT NULL,
+  `comment` text COLLATE utf8mb4_unicode_ci,
+  `is_verified_viewer` tinyint(1) NOT NULL DEFAULT '0',
+  `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'VISIBLE',
+  `admin_reply` text COLLATE utf8mb4_unicode_ci,
+  `admin_replied_at` datetime DEFAULT NULL,
+  `admin_replied_by` bigint DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`review_id`),
+  UNIQUE KEY `uq_movie_review_user` (`movie_id`,`user_id`),
+  KEY `idx_movie_reviews_movie_status_created` (`movie_id`,`status`,`created_at`),
+  KEY `fk_movie_reviews_user` (`user_id`),
+  CONSTRAINT `fk_movie_reviews_movie` FOREIGN KEY (`movie_id`) REFERENCES `movies` (`movie_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_movie_reviews_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: operational_anomaly_alerts
+CREATE TABLE IF NOT EXISTS `operational_anomaly_alerts` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `alert_code` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `alert_type` varchar(60) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `severity` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'MEDIUM',
+  `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'OPEN',
+  `cinema_id` bigint DEFAULT NULL,
+  `manager_user_id` bigint DEFAULT NULL,
+  `refund_request_id` bigint DEFAULT NULL,
+  `appeal_id` bigint DEFAULT NULL,
+  `incident_id` bigint DEFAULT NULL,
+  `payout_transaction_id` bigint DEFAULT NULL,
+  `title` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `description` text COLLATE utf8mb4_unicode_ci NOT NULL,
+  `evidence_json` longtext COLLATE utf8mb4_unicode_ci,
+  `dedup_key` varchar(160) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `detected_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `resolved_by_admin_id` bigint DEFAULT NULL,
+  `resolved_at` datetime DEFAULT NULL,
+  `resolution_note` text COLLATE utf8mb4_unicode_ci,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `alert_code` (`alert_code`),
+  UNIQUE KEY `dedup_key` (`dedup_key`),
+  KEY `idx_oaa_status_sev` (`status`,`severity`,`detected_at` DESC),
+  KEY `idx_oaa_cinema` (`cinema_id`),
+  KEY `idx_oaa_manager` (`manager_user_id`),
+  KEY `idx_oaa_type` (`alert_type`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: order_voucher_redemptions
+CREATE TABLE IF NOT EXISTS `order_voucher_redemptions` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `booking_id` bigint NOT NULL,
+  `promotion_id` bigint NOT NULL,
+  `voucher_code` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `discount_type` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `discount_value` decimal(12,2) NOT NULL,
+  `max_discount` decimal(12,2) DEFAULT NULL,
+  `eligible_amount` bigint NOT NULL DEFAULT '0',
+  `actual_discount` bigint NOT NULL DEFAULT '0',
+  `status` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'APPLIED',
+  `redeemed_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `restored_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_ovr_booking_id` (`booking_id`),
+  KEY `idx_ovr_promo_status` (`promotion_id`,`status`),
+  KEY `idx_ovr_voucher_code` (`voucher_code`),
+  CONSTRAINT `fk_ovr_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`booking_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_ovr_promotion` FOREIGN KEY (`promotion_id`) REFERENCES `promotions` (`promotion_id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: tickets
+CREATE TABLE IF NOT EXISTS `tickets` (
+  `ticket_id` bigint NOT NULL AUTO_INCREMENT,
+  `booking_id` bigint DEFAULT NULL,
+  `showtime_id` bigint DEFAULT NULL,
+  `seat_id` bigint DEFAULT NULL,
+  `price` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `gross_price` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `discount_allocated` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `net_paid_amount` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `booking_seat_id` bigint NOT NULL,
+  `ticket_code` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `qr_token_hash` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `ticket_status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'VALID',
+  `refund_status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'NONE',
+  `issued_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `checked_in_at` datetime DEFAULT NULL,
+  `used_at` datetime DEFAULT NULL,
+  `checked_in_by` bigint DEFAULT NULL,
+  PRIMARY KEY (`ticket_id`),
+  UNIQUE KEY `booking_seat_id` (`booking_seat_id`),
+  UNIQUE KEY `ticket_code` (`ticket_code`),
+  UNIQUE KEY `qr_token_hash` (`qr_token_hash`),
+  KEY `fk_tickets_staff` (`checked_in_by`),
+  CONSTRAINT `fk_tickets_booking_seat` FOREIGN KEY (`booking_seat_id`) REFERENCES `booking_seats` (`booking_seat_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_tickets_staff` FOREIGN KEY (`checked_in_by`) REFERENCES `users` (`user_id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: order_voucher_allocations
+CREATE TABLE IF NOT EXISTS `order_voucher_allocations` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `redemption_id` bigint NOT NULL,
+  `booking_id` bigint NOT NULL,
+  `item_kind` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `item_ref_key` varchar(80) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `ticket_id` bigint DEFAULT NULL,
+  `booking_seat_id` bigint DEFAULT NULL,
+  `booking_food_item_id` bigint DEFAULT NULL,
+  `booking_food_item_component_id` bigint DEFAULT NULL,
+  `gross_amount` bigint NOT NULL DEFAULT '0',
+  `eligible_amount` bigint NOT NULL DEFAULT '0',
+  `allocated_discount` bigint NOT NULL DEFAULT '0',
+  `net_paid_amount` bigint NOT NULL DEFAULT '0',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_ova_redemption_item` (`redemption_id`,`item_ref_key`),
+  KEY `fk_ova_seat` (`booking_seat_id`),
+  KEY `fk_ova_food` (`booking_food_item_id`),
+  KEY `fk_ova_comp` (`booking_food_item_component_id`),
+  KEY `idx_ova_booking` (`booking_id`),
+  KEY `idx_ova_ticket` (`ticket_id`),
+  CONSTRAINT `fk_ova_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`booking_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_ova_comp` FOREIGN KEY (`booking_food_item_component_id`) REFERENCES `booking_food_item_component` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_ova_food` FOREIGN KEY (`booking_food_item_id`) REFERENCES `booking_food_item` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_ova_redemption` FOREIGN KEY (`redemption_id`) REFERENCES `order_voucher_redemptions` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_ova_seat` FOREIGN KEY (`booking_seat_id`) REFERENCES `booking_seats` (`booking_seat_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_ova_ticket` FOREIGN KEY (`ticket_id`) REFERENCES `tickets` (`ticket_id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: password_reset
+CREATE TABLE IF NOT EXISTS `password_reset` (
+  `user_id` bigint NOT NULL,
+  `purpose` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PASSWORD_RESET',
+  `challenge_id` char(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `otp_hash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `failed_attempts` int NOT NULL DEFAULT '0',
+  `resend_count` int NOT NULL DEFAULT '0',
+  `send_count_in_window` int NOT NULL DEFAULT '0',
+  `send_window_started_at` datetime(6) DEFAULT NULL,
+  `last_sent_at` datetime(6) DEFAULT NULL,
+  `otp_expires_at` datetime(6) DEFAULT NULL,
+  `locked_until` datetime(6) DEFAULT NULL,
+  `verified_at` datetime(6) DEFAULT NULL,
+  `reset_token_hash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `reset_token_expires_at` datetime(6) DEFAULT NULL,
+  `completed_at` datetime(6) DEFAULT NULL,
+  `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`user_id`,`purpose`),
+  UNIQUE KEY `uq_password_reset_challenge` (`challenge_id`),
+  UNIQUE KEY `uq_password_reset_token` (`reset_token_hash`),
+  CONSTRAINT `fk_password_reset_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE,
+  CONSTRAINT `chk_password_reset_attempts` CHECK ((`failed_attempts` >= 0)),
+  CONSTRAINT `chk_password_reset_purpose` CHECK ((`purpose` in ('PASSWORD_RESET','EMAIL_VERIFICATION'))),
+  CONSTRAINT `chk_password_reset_resend` CHECK ((`resend_count` >= 0)),
+  CONSTRAINT `chk_password_reset_status` CHECK ((`status` in ('PENDING','SENT','VERIFIED','COMPLETED','EXPIRED','LOCKED','DELIVERY_FAILED','REVOKED')))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: payment_webhook_event
+CREATE TABLE IF NOT EXISTS `payment_webhook_event` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `payment_id` bigint DEFAULT NULL,
+  `order_code` bigint NOT NULL,
+  `transaction_reference` varchar(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `event_fingerprint` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `signature_verified` tinyint(1) NOT NULL DEFAULT '0',
+  `received_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `processed_at` datetime DEFAULT NULL,
+  `processing_status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PENDING',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `event_fingerprint` (`event_fingerprint`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: payments
+CREATE TABLE IF NOT EXISTS `payments` (
+  `payment_id` bigint NOT NULL AUTO_INCREMENT,
+  `booking_id` bigint NOT NULL,
+  `order_code` bigint DEFAULT NULL,
+  `payment_link_id` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `description` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `qr_code_payload` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `checkout_url` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `bin` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `account_number` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `account_name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `payment_provider` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `payment_method` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `provider_transaction_id` varchar(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `idempotency_key` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `amount` decimal(12,2) NOT NULL,
+  `currency` char(3) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'VND',
+  `payment_status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PENDING',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `paid_at` datetime DEFAULT NULL,
+  `expired_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`payment_id`),
+  UNIQUE KEY `idempotency_key` (`idempotency_key`),
+  UNIQUE KEY `order_code` (`order_code`),
+  UNIQUE KEY `payment_link_id` (`payment_link_id`),
+  KEY `idx_payments_lookup` (`booking_id`,`payment_status`,`created_at`),
+  CONSTRAINT `fk_payments_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`booking_id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: payos_payout_transactions
+CREATE TABLE IF NOT EXISTS `payos_payout_transactions` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `refund_request_id` bigint NOT NULL,
+  `reference_id` varchar(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `batch_code` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `idempotency_key` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `payos_payout_id` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `payos_transaction_id` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `provider_reference` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `payout_mode` varchar(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'MOCK',
+  `amount` bigint NOT NULL,
+  `description` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `to_bin` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `to_account_number_masked` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `to_account_holder_name` varchar(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `category` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PENDING',
+  `approval_state` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `transaction_state` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `payos_response_code` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `payos_response_desc` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `error_message` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `raw_response_sanitized` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `attempt_count` int NOT NULL DEFAULT '1',
+  `active_request_lock` bigint DEFAULT NULL,
+  `initiated_by` bigint DEFAULT NULL,
+  `initiated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `last_reconciled_at` datetime DEFAULT NULL,
+  `succeeded_at` datetime DEFAULT NULL,
+  `failed_at` datetime DEFAULT NULL,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `reference_id` (`reference_id`),
+  UNIQUE KEY `idempotency_key` (`idempotency_key`),
+  UNIQUE KEY `active_request_lock` (`active_request_lock`),
+  KEY `fk_ppt_init` (`initiated_by`),
+  KEY `idx_ppt_rr_status` (`refund_request_id`,`status`),
+  KEY `idx_ppt_status_reconcile` (`status`,`last_reconciled_at`),
+  KEY `idx_ppt_batch_code` (`batch_code`),
+  KEY `idx_ppt_payos_payout_id` (`payos_payout_id`),
+  CONSTRAINT `fk_ppt_init` FOREIGN KEY (`initiated_by`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_ppt_rr` FOREIGN KEY (`refund_request_id`) REFERENCES `refund_requests` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: payout_fee_assessments
+CREATE TABLE IF NOT EXISTS `payout_fee_assessments` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `refund_request_id` bigint NOT NULL,
+  `payout_transaction_id` bigint DEFAULT NULL,
+  `provider_name` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PAYOS',
+  `fee_mode` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `approved_refund_vnd` bigint NOT NULL,
+  `estimated_fee_vnd` bigint NOT NULL DEFAULT '0',
+  `net_recipient_vnd` bigint NOT NULL,
+  `total_debit_vnd` bigint NOT NULL,
+  `guaranteed_full_receipt` tinyint(1) NOT NULL DEFAULT '0',
+  `blocked` tinyint(1) NOT NULL DEFAULT '0',
+  `block_reason` text COLLATE utf8mb4_unicode_ci,
+  `assessed_by` bigint DEFAULT NULL,
+  `assessed_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `fk_pfa_ppt` (`payout_transaction_id`),
+  KEY `fk_pfa_assessor` (`assessed_by`),
+  KEY `idx_pfa_rr` (`refund_request_id`,`assessed_at`),
+  CONSTRAINT `fk_pfa_assessor` FOREIGN KEY (`assessed_by`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_pfa_ppt` FOREIGN KEY (`payout_transaction_id`) REFERENCES `payos_payout_transactions` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_pfa_rr` FOREIGN KEY (`refund_request_id`) REFERENCES `refund_requests` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: payout_reconciliation_logs
+CREATE TABLE IF NOT EXISTS `payout_reconciliation_logs` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `payout_transaction_id` bigint NOT NULL,
+  `refund_request_id` bigint NOT NULL,
+  `trigger_source` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `previous_state` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `new_state` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `provider_code` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `provider_desc` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `actor_user_id` bigint DEFAULT NULL,
+  `details_json` text COLLATE utf8mb4_unicode_ci,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `fk_prl_actor` (`actor_user_id`),
+  KEY `idx_prl_ppt_created` (`payout_transaction_id`,`created_at`),
+  KEY `idx_prl_rr_created` (`refund_request_id`,`created_at`),
+  CONSTRAINT `fk_prl_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_prl_ppt` FOREIGN KEY (`payout_transaction_id`) REFERENCES `payos_payout_transactions` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_prl_rr` FOREIGN KEY (`refund_request_id`) REFERENCES `refund_requests` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: refund_appeals
+CREATE TABLE IF NOT EXISTS `refund_appeals` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `appeal_code` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `refund_request_id` bigint NOT NULL,
+  `customer_user_id` bigint DEFAULT NULL,
+  `purchase_email` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `appeal_reason` text COLLATE utf8mb4_unicode_ci NOT NULL,
+  `evidence_url` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `status` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'APPEAL_SUBMITTED',
+  `active_appeal_lock` bigint DEFAULT NULL,
+  `reviewed_by` bigint DEFAULT NULL,
+  `reviewed_at` datetime DEFAULT NULL,
+  `decision_note` text COLLATE utf8mb4_unicode_ci,
+  `internal_note` text COLLATE utf8mb4_unicode_ci,
+  `submitted_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `appeal_code` (`appeal_code`),
+  UNIQUE KEY `active_appeal_lock` (`active_appeal_lock`),
+  KEY `fk_ra_customer` (`customer_user_id`),
+  KEY `fk_ra_reviewer` (`reviewed_by`),
+  KEY `idx_ra_rr_status` (`refund_request_id`,`status`),
+  KEY `idx_ra_status_submitted` (`status`,`submitted_at`),
+  CONSTRAINT `fk_ra_customer` FOREIGN KEY (`customer_user_id`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_ra_reviewer` FOREIGN KEY (`reviewed_by`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_ra_rr` FOREIGN KEY (`refund_request_id`) REFERENCES `refund_requests` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: refund_appeal_history
+CREATE TABLE IF NOT EXISTS `refund_appeal_history` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `appeal_id` bigint NOT NULL,
+  `refund_request_id` bigint NOT NULL,
+  `actor_user_id` bigint DEFAULT NULL,
+  `actor_role` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `action` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `previous_status` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `new_status` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `note` text COLLATE utf8mb4_unicode_ci,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `fk_rah2_rr` (`refund_request_id`),
+  KEY `fk_rah2_actor` (`actor_user_id`),
+  KEY `idx_rah2_appeal_created` (`appeal_id`,`created_at`),
+  CONSTRAINT `fk_rah2_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_rah2_appeal` FOREIGN KEY (`appeal_id`) REFERENCES `refund_appeals` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_rah2_rr` FOREIGN KEY (`refund_request_id`) REFERENCES `refund_requests` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: refund_request_items
+CREATE TABLE IF NOT EXISTS `refund_request_items` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `refund_request_id` bigint NOT NULL,
+  `item_kind` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `ticket_id` bigint DEFAULT NULL,
+  `booking_seat_id` bigint DEFAULT NULL,
+  `booking_food_item_id` bigint DEFAULT NULL,
+  `booking_food_item_component_id` bigint DEFAULT NULL,
+  `item_label_snapshot` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `purchased_quantity` int NOT NULL DEFAULT '1',
+  `requested_quantity` int NOT NULL DEFAULT '1',
+  `approved_quantity` int NOT NULL DEFAULT '0',
+  `gross_unit_price` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `discount_allocated_amount` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `net_paid_amount` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `approved_cash_amount` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `approved_voucher_amount` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `item_status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PENDING',
+  `decision_reason` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `decided_by` bigint DEFAULT NULL,
+  `decided_at` datetime DEFAULT NULL,
+  `active_lock_key` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `active_lock_key` (`active_lock_key`),
+  KEY `fk_rri_bs` (`booking_seat_id`),
+  KEY `fk_rri_decider` (`decided_by`),
+  KEY `idx_rri_rr_status` (`refund_request_id`,`item_status`),
+  KEY `idx_rri_ticket` (`ticket_id`),
+  KEY `idx_rri_bfi` (`booking_food_item_id`),
+  KEY `idx_rri_bfic` (`booking_food_item_component_id`),
+  CONSTRAINT `fk_rri_bfi` FOREIGN KEY (`booking_food_item_id`) REFERENCES `booking_food_item` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_rri_bfic` FOREIGN KEY (`booking_food_item_component_id`) REFERENCES `booking_food_item_component` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_rri_bs` FOREIGN KEY (`booking_seat_id`) REFERENCES `booking_seats` (`booking_seat_id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_rri_decider` FOREIGN KEY (`decided_by`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_rri_rr` FOREIGN KEY (`refund_request_id`) REFERENCES `refund_requests` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_rri_ticket` FOREIGN KEY (`ticket_id`) REFERENCES `tickets` (`ticket_id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: refund_approval_history
+CREATE TABLE IF NOT EXISTS `refund_approval_history` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `refund_request_id` bigint NOT NULL,
+  `refund_request_item_id` bigint DEFAULT NULL,
+  `actor_user_id` bigint DEFAULT NULL,
+  `actor_role` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `action` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `previous_status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `new_status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `note` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `fk_rah_rri` (`refund_request_item_id`),
+  KEY `fk_rah_actor` (`actor_user_id`),
+  KEY `idx_rah_rr_created` (`refund_request_id`,`created_at`),
+  CONSTRAINT `fk_rah_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_rah_rr` FOREIGN KEY (`refund_request_id`) REFERENCES `refund_requests` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_rah_rri` FOREIGN KEY (`refund_request_item_id`) REFERENCES `refund_request_items` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: refund_audit_logs
+CREATE TABLE IF NOT EXISTS `refund_audit_logs` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `refund_request_id` bigint DEFAULT NULL,
+  `entity_type` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `entity_id` bigint NOT NULL,
+  `event_type` varchar(60) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `actor_user_id` bigint DEFAULT NULL,
+  `actor_role` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `cinema_id` bigint DEFAULT NULL,
+  `ip_address` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `details_json` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_ral_rr_created` (`refund_request_id`,`created_at`),
+  KEY `idx_ral_entity` (`entity_type`,`entity_id`),
+  CONSTRAINT `fk_ral_rr` FOREIGN KEY (`refund_request_id`) REFERENCES `refund_requests` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: refund_communications
+CREATE TABLE IF NOT EXISTS `refund_communications` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `refund_request_id` bigint NOT NULL,
+  `sender_type` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `sender_user_id` bigint DEFAULT NULL,
+  `sender_name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `message` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `attachment_url` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `email_dispatched` tinyint(1) NOT NULL DEFAULT '0',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `fk_rc_sender` (`sender_user_id`),
+  KEY `idx_rc_rr_created` (`refund_request_id`,`created_at`),
+  CONSTRAINT `fk_rc_rr` FOREIGN KEY (`refund_request_id`) REFERENCES `refund_requests` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_rc_sender` FOREIGN KEY (`sender_user_id`) REFERENCES `users` (`user_id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: refund_evidence_files
+CREATE TABLE IF NOT EXISTS `refund_evidence_files` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `storage_name` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `original_filename` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `content_type` varchar(80) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `file_size_bytes` bigint NOT NULL,
+  `sha256_hash` char(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `scan_status` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'CLEAN',
+  `scan_details` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `refund_request_id` bigint DEFAULT NULL,
+  `incident_report_id` bigint DEFAULT NULL,
+  `uploaded_by_user_id` bigint DEFAULT NULL,
+  `uploaded_by_email` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `uploaded_by_ip` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `storage_name` (`storage_name`),
+  KEY `fk_ref_user` (`uploaded_by_user_id`),
+  KEY `idx_ref_rr` (`refund_request_id`),
+  KEY `idx_ref_ir` (`incident_report_id`),
+  KEY `idx_ref_sha256` (`sha256_hash`),
+  CONSTRAINT `fk_ref_ir` FOREIGN KEY (`incident_report_id`) REFERENCES `incident_reports` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_ref_rr` FOREIGN KEY (`refund_request_id`) REFERENCES `refund_requests` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_ref_user` FOREIGN KEY (`uploaded_by_user_id`) REFERENCES `users` (`user_id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: refund_financial_ledger
+CREATE TABLE IF NOT EXISTS `refund_financial_ledger` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `entry_code` varchar(60) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `idempotency_key` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `event_type` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `cinema_id` bigint DEFAULT NULL,
+  `booking_id` bigint DEFAULT NULL,
+  `refund_request_id` bigint DEFAULT NULL,
+  `fnb_case_id` bigint DEFAULT NULL,
+  `payout_transaction_id` bigint DEFAULT NULL,
+  `voucher_recovery_id` bigint DEFAULT NULL,
+  `actor_user_id` bigint DEFAULT NULL,
+  `actor_role` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `amount_vnd` bigint NOT NULL DEFAULT '0',
+  `voucher_value_vnd` bigint NOT NULL DEFAULT '0',
+  `fee_vnd` bigint NOT NULL DEFAULT '0',
+  `currency` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'VND',
+  `details_json` longtext COLLATE utf8mb4_unicode_ci,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `entry_code` (`entry_code`),
+  UNIQUE KEY `idempotency_key` (`idempotency_key`),
+  KEY `idx_rfl_cinema_created` (`cinema_id`,`created_at` DESC),
+  KEY `idx_rfl_refund` (`refund_request_id`),
+  KEY `idx_rfl_event_type` (`event_type`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: refund_limit_buckets
+CREATE TABLE IF NOT EXISTS `refund_limit_buckets` (
+  `bucket_key` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `bucket_type` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `scope_id` bigint NOT NULL,
+  `quota_date` date DEFAULT NULL,
+  `reserved_amount_vnd` bigint NOT NULL DEFAULT '0',
+  `committed_amount_vnd` bigint NOT NULL DEFAULT '0',
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`bucket_key`),
+  KEY `idx_rlb_type_scope_date` (`bucket_type`,`scope_id`,`quota_date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: refund_limit_config_history
+CREATE TABLE IF NOT EXISTS `refund_limit_config_history` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `config_key` varchar(60) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `previous_amount_vnd` bigint DEFAULT NULL,
+  `new_amount_vnd` bigint NOT NULL,
+  `changed_by` bigint DEFAULT NULL,
+  `reason` text COLLATE utf8mb4_unicode_ci,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `fk_rlch_changed_by` (`changed_by`),
+  KEY `idx_rlch_key_created` (`config_key`,`created_at`),
+  CONSTRAINT `fk_rlch_changed_by` FOREIGN KEY (`changed_by`) REFERENCES `users` (`user_id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: refund_limit_configs
+CREATE TABLE IF NOT EXISTS `refund_limit_configs` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `config_key` varchar(60) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `limit_amount_vnd` bigint NOT NULL,
+  `description` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `is_active` tinyint(1) NOT NULL DEFAULT '1',
+  `updated_by` bigint DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `config_key` (`config_key`),
+  KEY `fk_rlc_updated_by` (`updated_by`),
+  CONSTRAINT `fk_rlc_updated_by` FOREIGN KEY (`updated_by`) REFERENCES `users` (`user_id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: refund_limit_overrides
+CREATE TABLE IF NOT EXISTS `refund_limit_overrides` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `refund_request_id` bigint NOT NULL,
+  `admin_user_id` bigint NOT NULL,
+  `breached_limits_json` text COLLATE utf8mb4_unicode_ci NOT NULL,
+  `approved_amount_vnd` bigint NOT NULL,
+  `override_reason` text COLLATE utf8mb4_unicode_ci NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `fk_rlo_admin` (`admin_user_id`),
+  KEY `idx_rlo_rr` (`refund_request_id`),
+  CONSTRAINT `fk_rlo_admin` FOREIGN KEY (`admin_user_id`) REFERENCES `users` (`user_id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_rlo_rr` FOREIGN KEY (`refund_request_id`) REFERENCES `refund_requests` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: refund_limit_reservations
+CREATE TABLE IF NOT EXISTS `refund_limit_reservations` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `refund_request_id` bigint NOT NULL,
+  `manager_user_id` bigint DEFAULT NULL,
+  `cinema_id` bigint NOT NULL,
+  `incident_report_id` bigint DEFAULT NULL,
+  `quota_date` date NOT NULL,
+  `amount_vnd` bigint NOT NULL,
+  `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'RESERVED',
+  `active_lock_key` varchar(120) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `override_applied` tinyint(1) NOT NULL DEFAULT '0',
+  `reserved_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `committed_at` datetime DEFAULT NULL,
+  `released_at` datetime DEFAULT NULL,
+  `release_reason` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `active_lock_key` (`active_lock_key`),
+  KEY `idx_rlr_rr_status` (`refund_request_id`,`status`),
+  KEY `idx_rlr_mgr_date` (`manager_user_id`,`quota_date`,`status`),
+  KEY `idx_rlr_cinema_date` (`cinema_id`,`quota_date`,`status`),
+  KEY `idx_rlr_incident` (`incident_report_id`,`status`),
+  CONSTRAINT `fk_rlr_cinema` FOREIGN KEY (`cinema_id`) REFERENCES `cinemas` (`cinema_id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_rlr_incident` FOREIGN KEY (`incident_report_id`) REFERENCES `incident_reports` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_rlr_mgr` FOREIGN KEY (`manager_user_id`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_rlr_rr` FOREIGN KEY (`refund_request_id`) REFERENCES `refund_requests` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: staff_error_logs
+CREATE TABLE IF NOT EXISTS `staff_error_logs` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `cinema_id` bigint NOT NULL,
+  `staff_user_id` bigint NOT NULL,
+  `reported_by_user_id` bigint NOT NULL,
+  `incident_report_id` bigint DEFAULT NULL,
+  `booking_id` bigint DEFAULT NULL,
+  `error_category` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `severity` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'LOW',
+  `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `corrective_action` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `verified_by_manager_id` bigint DEFAULT NULL,
+  `status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'LOGGED',
+  `occurred_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `employee_name_snapshot` varchar(150) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `employee_role_snapshot` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `shift_info` varchar(120) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `compensation_cost_vnd` bigint NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  KEY `fk_sel_staff` (`staff_user_id`),
+  KEY `fk_sel_reporter` (`reported_by_user_id`),
+  KEY `fk_sel_booking` (`booking_id`),
+  KEY `fk_sel_mgr` (`verified_by_manager_id`),
+  KEY `idx_sel_cinema_staff` (`cinema_id`,`staff_user_id`,`created_at`),
+  KEY `idx_sel_incident` (`incident_report_id`),
+  CONSTRAINT `fk_sel_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`booking_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_sel_cinema` FOREIGN KEY (`cinema_id`) REFERENCES `cinemas` (`cinema_id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_sel_incident` FOREIGN KEY (`incident_report_id`) REFERENCES `incident_reports` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_sel_mgr` FOREIGN KEY (`verified_by_manager_id`) REFERENCES `users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_sel_reporter` FOREIGN KEY (`reported_by_user_id`) REFERENCES `users` (`user_id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_sel_staff` FOREIGN KEY (`staff_user_id`) REFERENCES `users` (`user_id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: user_activity_logs
+CREATE TABLE IF NOT EXISTS `user_activity_logs` (
+  `log_id` bigint NOT NULL AUTO_INCREMENT,
+  `user_id` bigint DEFAULT NULL,
+  `email` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `role` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'GUEST',
+  `action_type` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `page_url` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `page_title` varchar(150) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `ip_address` varchar(45) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `location` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `device_info` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`log_id`),
+  KEY `idx_user_activity` (`user_id`,`created_at`),
+  KEY `idx_created_at` (`created_at`),
+  KEY `idx_role_action` (`role`,`action_type`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: user_notifications
+CREATE TABLE IF NOT EXISTS `user_notifications` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `user_id` bigint NOT NULL,
+  `event_type` varchar(60) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `dedup_key` varchar(160) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `title` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `message` text COLLATE utf8mb4_unicode_ci NOT NULL,
+  `target_url` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `refund_request_id` bigint DEFAULT NULL,
+  `appeal_id` bigint DEFAULT NULL,
+  `is_read` tinyint(1) NOT NULL DEFAULT '0',
+  `read_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_user_notifications_dedup` (`dedup_key`),
+  KEY `idx_un_user_read_created` (`user_id`,`is_read`,`created_at` DESC),
+  KEY `idx_un_user_created` (`user_id`,`created_at` DESC),
+  KEY `idx_un_refund_request` (`refund_request_id`),
+  KEY `idx_un_appeal` (`appeal_id`),
+  CONSTRAINT `fk_un_appeal` FOREIGN KEY (`appeal_id`) REFERENCES `refund_appeals` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_un_refund_request` FOREIGN KEY (`refund_request_id`) REFERENCES `refund_requests` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_un_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Table: voucher_recoveries
+CREATE TABLE IF NOT EXISTS `voucher_recoveries` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `refund_request_id` bigint NOT NULL,
+  `refund_request_item_id` bigint DEFAULT NULL,
+  `booking_id` bigint NOT NULL,
+  `old_promotion_id` bigint DEFAULT NULL,
+  `old_voucher_code_snapshot` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `new_promotion_id` bigint DEFAULT NULL,
+  `new_voucher_code` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `recovery_amount` decimal(12,2) NOT NULL,
+  `min_order_amount` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `expires_at` datetime DEFAULT NULL,
+  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PENDING',
+  `retry_count` int NOT NULL DEFAULT '0',
+  `last_error` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `active_item_lock` bigint DEFAULT NULL,
+  `generated_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `new_promotion_id` (`new_promotion_id`),
+  UNIQUE KEY `new_voucher_code` (`new_voucher_code`),
+  UNIQUE KEY `active_item_lock` (`active_item_lock`),
+  UNIQUE KEY `uk_vr_request_item` (`refund_request_id`,`refund_request_item_id`),
+  KEY `fk_vr_rri` (`refund_request_item_id`),
+  KEY `fk_vr_booking` (`booking_id`),
+  KEY `fk_vr_old_promo` (`old_promotion_id`),
+  CONSTRAINT `fk_vr_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`booking_id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_vr_new_promo` FOREIGN KEY (`new_promotion_id`) REFERENCES `promotions` (`promotion_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_vr_old_promo` FOREIGN KEY (`old_promotion_id`) REFERENCES `promotions` (`promotion_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_vr_rr` FOREIGN KEY (`refund_request_id`) REFERENCES `refund_requests` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_vr_rri` FOREIGN KEY (`refund_request_item_id`) REFERENCES `refund_request_items` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 SET FOREIGN_KEY_CHECKS = 1;
 
 -- =============================================================================
--- BƯỚC 3: NẠP DỮ LIỆU NỀN TẢNG (SEED DATA CHUẨN)
+-- SECTION 2: INITIAL SEED DATA
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------
 -- 1. THỂ LOẠI PHIM (12 THỂ LOẠI CHUẨN)
 -- -----------------------------------------------------------------------------
-INSERT INTO genres (genre_id, genre_name, description) VALUES
+INSERT IGNORE INTO genres (genre_id, genre_name, description) VALUES
 (1, 'Action', 'High-energy stunts, martial arts, adrenaline chases, and intense combat.'),
 (2, 'Sci-Fi', 'Futuristic science, space travel, parallel dimensions, and groundbreaking concepts.'),
 (3, 'Drama', 'Emotional narratives, deep character journeys, and powerful life stories.'),
@@ -555,7 +1688,7 @@ INSERT INTO genres (genre_id, genre_name, description) VALUES
 -- -----------------------------------------------------------------------------
 -- 2. CỤM RẠP CHIẾU (5 RẠP ĐẠI DIỆN 5 KHU VỰC / THÀNH PHỐ LỚN)
 -- -----------------------------------------------------------------------------
-INSERT INTO cinemas (cinema_id, cinema_name, address, city, phone, email, status) VALUES
+INSERT IGNORE INTO cinemas (cinema_id, cinema_name, address, city, phone, email, status) VALUES
 (1, 'BOX Cinema Hà Nội', 'Tầng 4, Lotte Mall West Lake, 272 Võ Chí Công, Tây Hồ', 'Hà Nội', '024 3788 8899', 'hanoi@boxcinema.vn', 'ACTIVE'),
 (2, 'BOX Cinema TP. Hồ Chí Minh', 'Tầng B1, Landmark 81, 720A Điện Biên Phủ, Bình Thạnh', 'TP. Hồ Chí Minh', '028 3822 8181', 'hcm@boxcinema.vn', 'ACTIVE'),
 (3, 'BOX Cinema Đà Nẵng', 'Tầng 4, Vincom Plaza, 910A Ngô Quyền, Sơn Trà', 'Đà Nẵng', '0236 399 6688', 'danang@boxcinema.vn', 'ACTIVE'),
@@ -565,7 +1698,7 @@ INSERT INTO cinemas (cinema_id, cinema_name, address, city, phone, email, status
 -- -----------------------------------------------------------------------------
 -- 3. PHÒNG CHIẾU PHIM (14 PHÒNG CHUẨN PHÂN BỔ CHO 5 RẠP)
 -- -----------------------------------------------------------------------------
-INSERT INTO rooms (room_id, cinema_id, room_name, room_type, status) VALUES
+INSERT IGNORE INTO rooms (room_id, cinema_id, room_name, room_type, status) VALUES
 -- Hà Nội: 4 phòng
 (1, 1, 'Screen 01 - IMAX Laser', 'IMAX Laser', 'ACTIVE'),
 (2, 1, 'Screen 02 - Dolby Atmos', 'Dolby Atmos', 'ACTIVE'),
@@ -589,7 +1722,7 @@ INSERT INTO rooms (room_id, cinema_id, room_name, room_type, status) VALUES
 -- -----------------------------------------------------------------------------
 -- 4. BẢNG LOẠI GHẾ (SEAT TYPES)
 -- -----------------------------------------------------------------------------
-INSERT INTO seat_types (seat_type_id, type_name, shape_type, description, price_surcharge) VALUES
+INSERT IGNORE INTO seat_types (seat_type_id, type_name, shape_type, description, price_surcharge) VALUES
 (1, 'STANDARD', 'standard', 'Ghế tiêu chuẩn với tầm nhìn tối ưu và đệm êm ái.', 0.00),
 (2, 'VIP', 'vip', 'Ghế VIP hàng giữa trung tâm, góc nhìn và âm thanh chuẩn nhất rạp.', 30000.00),
 (3, 'SWEETBOX', 'sweetbox', 'Ghế sofa đôi Sweetbox rộng rãi ở hàng cuối dành cho 2 người.', 50000.00),
@@ -601,7 +1734,7 @@ INSERT INTO seat_types (seat_type_id, type_name, shape_type, description, price_
 -- -----------------------------------------------------------------------------
 -- 5. SƠ ĐỒ GHẾ VẬT LÝ CHO 14 PHÒNG CHIẾU (60-70 GHẾ MỖI PHÒNG)
 -- -----------------------------------------------------------------------------
-INSERT INTO seats (room_id, seat_type_id, seat_row, seat_number, status, pair_id)
+INSERT IGNORE INTO seats (room_id, seat_type_id, seat_row, seat_number, status, pair_id)
 SELECT
     r.room_id,
     CASE
@@ -658,7 +1791,7 @@ CROSS JOIN (
 ORDER BY r.room_id, rw.seat_row, cl.seat_number;
 
 -- Bổ sung hàng Sweetbox (G1-G10) cho các phòng IMAX
-INSERT INTO seats (room_id, seat_type_id, seat_row, seat_number, status, pair_id)
+INSERT IGNORE INTO seats (room_id, seat_type_id, seat_row, seat_number, status, pair_id)
 SELECT
     r.room_id,
     3 AS seat_type_id,
@@ -683,7 +1816,7 @@ WHERE r.room_type LIKE '%IMAX%';
 -- -----------------------------------------------------------------------------
 -- 6. DANH MỤC 30 PHIM BOM TẤN (18 ĐANG CHIẾU + 12 SẮP CHIẾU)
 -- -----------------------------------------------------------------------------
-INSERT INTO movies (
+INSERT IGNORE INTO movies (
     movie_id, title, synopsis, duration_minutes, age_rating, language,
     release_date, end_date, status, poster_url, banner_url, trailer_url
 ) VALUES
@@ -723,7 +1856,7 @@ INSERT INTO movies (
 -- -----------------------------------------------------------------------------
 -- 7. LIÊN KẾT PHIM VỚI THỂ LOẠI (MOVIE_GENRES)
 -- -----------------------------------------------------------------------------
-INSERT INTO movie_genres (movie_id, genre_id) VALUES
+INSERT IGNORE INTO movie_genres (movie_id, genre_id) VALUES
 (1, 1), (1, 2), (1, 6),
 (2, 1), (2, 7), (2, 2),
 (3, 3), (3, 8),
@@ -758,7 +1891,7 @@ INSERT INTO movie_genres (movie_id, genre_id) VALUES
 -- -----------------------------------------------------------------------------
 -- 8. SUẤT CHIẾU PHIM TỰ ĐỘNG (SHOWTIMES: HÔM NAY VÀ 7 NGÀY TỚI QUA 14 PHÒNG)
 -- -----------------------------------------------------------------------------
-INSERT INTO showtimes (movie_id, room_id, start_at, end_at, base_price, status)
+INSERT IGNORE INTO showtimes (movie_id, room_id, start_at, end_at, base_price, status)
 SELECT
     m.movie_id,
     r.room_id,
@@ -799,7 +1932,7 @@ WHERE m.status = 'NOW_SHOWING'
 -- Mật khẩu mặc định: 123456
 -- BCrypt Hash: $2a$10$6s6R76Gelgn2VtHb.AbiuOOTCHicJesUsPsMvFBxS9pg02U2hoso.
 -- -----------------------------------------------------------------------------
-INSERT INTO users (user_id, full_name, email, phone, password_hash, role, cinema_id, account_status, created_at, updated_at) VALUES
+INSERT IGNORE INTO users (user_id, full_name, email, phone, password_hash, role, cinema_id, account_status, created_at, updated_at) VALUES
 -- Admin hệ thống (toàn quyền)
 (1, 'BOX Cinema Administrator', 'admin@gmail.com', '0123456789', '$2a$10$6s6R76Gelgn2VtHb.AbiuOOTCHicJesUsPsMvFBxS9pg02U2hoso.', 'ADMIN', NULL, 'ACTIVE', NOW(), NOW()),
 (2, 'System Administrator', 'admin@boxcinema.vn', '0909999990', '$2a$10$6s6R76Gelgn2VtHb.AbiuOOTCHicJesUsPsMvFBxS9pg02U2hoso.', 'ADMIN', NULL, 'ACTIVE', NOW(), NOW()),
@@ -824,13 +1957,13 @@ INSERT INTO users (user_id, full_name, email, phone, password_hash, role, cinema
 -- -----------------------------------------------------------------------------
 -- 10. DANH MỤC F&B VÀ BẮP NƯỚC (FOOD & BEVERAGES)
 -- -----------------------------------------------------------------------------
-INSERT INTO food_category (id, name, description, status) VALUES
+INSERT IGNORE INTO food_category (id, name, description, status) VALUES
 (1, 'Bắp rang', 'Bắp rang bơ truyền thống, phô mai và sốt caramel hảo hạng', 'ACTIVE'),
 (2, 'Nước uống', 'Nước ngọt có ga giải khát và nước suối tinh khiết', 'ACTIVE'),
 (3, 'Đồ ăn', 'Xúc xích nướng, khoai tây chiên giòn rụm và snack', 'ACTIVE'),
 (4, 'Combo', 'Các gói combo bắp nước siêu tiết kiệm dành cho cá nhân và nhóm', 'ACTIVE');
 
-INSERT INTO food_item (id, category_id, name, description, price, image_url, status, is_available) VALUES
+INSERT IGNORE INTO food_item (id, category_id, name, description, price, image_url, status, is_available) VALUES
 (1, 1, 'Bắp Rang Bơ Truyền Thống', 'Hạt bắp nổ thơm lừng ngào ngạt vị bơ béo ngậy', 55000.00, '/assets/img/food/popcorn-butter.webp', 'ACTIVE', TRUE),
 (2, 1, 'Bắp Phô Mai Thượng Hạng', 'Bắp ngô vàng giòn phủ lớp bột phô mai mặn ngọt đậm đà', 65000.00, '/assets/img/food/popcorn-cheese.webp', 'ACTIVE', TRUE),
 (3, 1, 'Bắp Sốt Caramel Giòn Cay', 'Vị ngọt thanh đượm sốt caramel giòn tan từng miếng', 65000.00, '/assets/img/food/popcorn-caramel.webp', 'ACTIVE', TRUE),
@@ -840,7 +1973,7 @@ INSERT INTO food_item (id, category_id, name, description, price, image_url, sta
 (7, 3, 'Xúc Xích Nướng Phô Mai', 'Xúc xích Đức xông khói nướng nóng kèm sốt mù tạt mật ong', 45000.00, '/assets/img/food/sausage.webp', 'ACTIVE', TRUE),
 (8, 3, 'Khoai Tây Lắc Phô Mai', 'Khoai tây chiên giòn rụm lắc phô mai thơm phức', 45000.00, '/assets/img/food/fries.webp', 'ACTIVE', TRUE);
 
-INSERT INTO food_variant (id, food_item_id, name, price, status) VALUES
+INSERT IGNORE INTO food_variant (id, food_item_id, name, price, status) VALUES
 (1, 1, 'Size Tiêu Chuẩn (M)', 55000.00, 'ACTIVE'),
 (2, 1, 'Size Lớn (L)', 69000.00, 'ACTIVE'),
 (3, 2, 'Size Tiêu Chuẩn (M)', 65000.00, 'ACTIVE'),
@@ -852,12 +1985,12 @@ INSERT INTO food_variant (id, food_item_id, name, price, status) VALUES
 (9, 5, 'Size Vừa (22oz)', 35000.00, 'ACTIVE'),
 (10, 5, 'Size Lớn (32oz)', 45000.00, 'ACTIVE');
 
-INSERT INTO food_combo (id, name, description, price, image_url, status, is_available) VALUES
+INSERT IGNORE INTO food_combo (id, name, description, price, image_url, status, is_available) VALUES
 (1, 'Solo Combo', '1 Bắp rang bơ thơm lớn + 1 Nước ngọt có ga 32oz', 89000.00, '/assets/img/food/combo-solo.webp', 'ACTIVE', TRUE),
 (2, 'Couple Movie Night Combo', '1 Bắp lớn (tự chọn vị) + 2 Nước ngọt 32oz + 1 Khoai tây lắc', 139000.00, '/assets/img/food/combo-couple.webp', 'ACTIVE', TRUE),
 (3, 'VIP Blockbuster Party Combo', '2 Bắp khổng lồ + 4 Nước ngọt lớn + 2 Xúc xích nướng phô mai', 249000.00, '/assets/img/food/combo-vip.webp', 'ACTIVE', TRUE);
 
-INSERT INTO food_combo_item (id, combo_id, food_item_id, variant_id, quantity) VALUES
+INSERT IGNORE INTO food_combo_item (id, combo_id, food_item_id, variant_id, quantity) VALUES
 (1, 1, 1, 2, 1),
 (2, 1, 4, 8, 1),
 (3, 2, 2, 4, 1),
@@ -867,11 +2000,11 @@ INSERT INTO food_combo_item (id, combo_id, food_item_id, variant_id, quantity) V
 (7, 3, 4, 8, 4),
 (8, 3, 7, NULL, 2);
 
-INSERT INTO food_inventory (food_item_id, on_hand_quantity, reserved_quantity)
+INSERT IGNORE INTO food_inventory (food_item_id, on_hand_quantity, reserved_quantity)
 SELECT id, 500, 0 FROM food_item;
 
 -- Bảng sản phẩm dùng chung (Admin products suite)
-INSERT INTO products (product_id, product_name, product_type, description, current_price, status) VALUES
+INSERT IGNORE INTO products (product_id, product_name, product_type, description, current_price, status) VALUES
 (1, 'Solo Combo', 'COMBO', '1 Bắp lớn + 1 Nước ngọt 32oz', 89000.00, 'ACTIVE'),
 (2, 'Couple Movie Night Combo', 'COMBO', '1 Bắp lớn + 2 Nước ngọt + 1 Khoai tây lắc', 139000.00, 'ACTIVE'),
 (3, 'VIP Blockbuster Party Combo', 'COMBO', '2 Bắp lớn + 4 Nước ngọt + 2 Xúc xích nướng', 249000.00, 'ACTIVE'),
@@ -881,7 +2014,7 @@ INSERT INTO products (product_id, product_name, product_type, description, curre
 -- -----------------------------------------------------------------------------
 -- 11. MÃ KHUYẾN MÃI & VOUCHER (PROMOTIONS)
 -- -----------------------------------------------------------------------------
-INSERT INTO promotions (
+INSERT IGNORE INTO promotions (
     promotion_id, promotion_name, description, voucher_code,
     discount_type, discount_value, max_discount, min_order_amount,
     applicable_scope, start_at, end_at, usage_limit, usage_count, per_user_limit, status
@@ -895,29 +2028,26 @@ INSERT INTO promotions (
 (7, 'Đại Tiệc Phim Bom Tấn - Giảm 50K', 'Giảm 50K cho đơn hàng từ 250K', 'VIPPARTY', 'FIXED', 50000.00, 50000.00, 250000.00, 'ALL', '2026-01-01 00:00:00', '2027-12-31 23:59:59', 200, 0, 2, 'ACTIVE');
 
 -- -----------------------------------------------------------------------------
--- 20. BẢNG USER_ACTIVITY_LOGS (Theo dõi hoạt động & nhật ký người dùng)
--- -----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS user_activity_logs (
-    log_id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    user_id BIGINT NULL,
-    email VARCHAR(255) NULL,
-    role VARCHAR(20) NOT NULL DEFAULT 'GUEST',
-    action_type VARCHAR(50) NOT NULL,
-    page_url VARCHAR(255) NOT NULL,
-    page_title VARCHAR(150) NULL,
-    ip_address VARCHAR(45) NOT NULL,
-    location VARCHAR(100) NULL,
-    device_info VARCHAR(255) NULL,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    INDEX idx_user_activity (user_id, created_at),
-    INDEX idx_created_at (created_at),
-    INDEX idx_role_action (role, action_type)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- -----------------------------------------------------------------------------
--- KIỂM TRA TỔNG QUAN HỆ THỐNG SAU KHI KHỞI TẠO
--- -----------------------------------------------------------------------------
-SELECT 
+-- Default Refund Governance Limits & F&B Policy Configs
+INSERT IGNORE INTO refund_limit_configs (config_key, limit_amount_vnd, description, is_active) VALUES
+    ('MANAGER_PER_REQUEST', 500000, 'Max VND a Manager can approve for a single refund request without Admin override', 1),
+    ('MANAGER_DAILY', 2000000, 'Max cumulative VND a single Manager can approve per Asia/Ho_Chi_Minh calendar day', 1),
+    ('CINEMA_DAILY', 5000000, 'Max cumulative VND a Cinema branch can approve per Asia/Ho_Chi_Minh calendar day', 1),
+    ('INCIDENT_CUMULATIVE', 10000000, 'Max cumulative VND approved across all refund requests linked to a single incident', 1);
+
+INSERT IGNORE INTO fnb_policy_configs (config_key, config_value, description) VALUES
+    ('FNB_COMPLAINT_WINDOW_HOURS', '24', 'Default post-fulfillment complaint window (hours) for delivered wrong/missing/faulty F&B items.');
+
+INSERT IGNORE INTO manager_cinema_assignments (manager_user_id, cinema_id, status, active_pair_lock, effective_start_at, assignment_reason)
+SELECT u.user_id, u.cinema_id, 'ACTIVE', CONCAT(u.user_id, ':', u.cinema_id), COALESCE(u.updated_at, u.created_at, CURRENT_TIMESTAMP), 'Initial cinema manager assignment'
+FROM users u
+JOIN cinemas c ON c.cinema_id = u.cinema_id
+WHERE UPPER(u.role) = 'MANAGER' AND u.cinema_id IS NOT NULL;
+
+-- Verification Summary
+SELECT
+    (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()) AS total_tables,
     (SELECT COUNT(*) FROM cinemas) AS total_cinemas,
     (SELECT COUNT(*) FROM rooms) AS total_rooms,
     (SELECT COUNT(*) FROM seats) AS total_seats,

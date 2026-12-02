@@ -74,10 +74,10 @@ public class UserNotificationService {
         requireAuthenticatedUser(userId);
         UserNotification n = notificationRepository.findById(notificationId)
                 .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "NOTIFICATION_NOT_FOUND",
-                        "Không tìm thấy thông báo."));
+                        "Notification not found."));
         if (!userId.equals(n.getUserId())) {
             throw new BusinessException(HttpStatus.FORBIDDEN, "NOTIFICATION_ACCESS_DENIED",
-                    "Bạn không có quyền truy cập thông báo của người dùng khác.");
+                    "You do not have permission to access another user's notifications.");
         }
         return toDto(n);
     }
@@ -87,10 +87,10 @@ public class UserNotificationService {
         requireAuthenticatedUser(userId);
         UserNotification n = notificationRepository.findById(notificationId)
                 .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "NOTIFICATION_NOT_FOUND",
-                        "Không tìm thấy thông báo."));
+                        "Notification not found."));
         if (!userId.equals(n.getUserId())) {
             throw new BusinessException(HttpStatus.FORBIDDEN, "NOTIFICATION_ACCESS_DENIED",
-                    "Bạn không có quyền cập nhật thông báo của người dùng khác.");
+                    "You do not have permission to update another user's notifications.");
         }
         if (!n.isRead()) {
             n.setRead(true);
@@ -117,13 +117,13 @@ public class UserNotificationService {
             return;
         }
         String code = safe(req.getRequestCode(), "#" + req.getId());
-        String reason = safe(customerVisibleReason, "Không đáp ứng điều kiện hoàn tiền theo quy định.");
-        String deadlineText = appealDeadlineAt != null ? appealDeadlineAt.format(DT_FMT) : "theo thời hạn quy định";
-        String title = "Yêu cầu hoàn tiền #" + code + " đã bị từ chối";
-        String message = "Yêu cầu hoàn tiền #" + code + " của bạn đã bị từ chối.\n\n"
-                + "Lý do: " + reason + "\n\n"
-                + "Hạn gửi khiếu nại: " + deadlineText + " (giờ Việt Nam).\n"
-                + "Bạn có thể xem chi tiết và gửi khiếu nại trong thời hạn được quy định. Nhấn vào đây để xem yêu cầu hoàn tiền.";
+        String reason = safe(customerVisibleReason, "Does not meet refund eligibility requirements under our policy.");
+        String deadlineText = appealDeadlineAt != null ? appealDeadlineAt.format(DT_FMT) : "within the specified period";
+        String title = "Refund Request #" + code + " Rejected";
+        String message = "Your refund request #" + code + " has been rejected.\n\n"
+                + "Reason: " + reason + "\n\n"
+                + "Appeal deadline: " + deadlineText + " (Vietnam time).\n"
+                + "You can view the details and submit an appeal within the specified period. Click here to view your refund request.";
         String targetUrl = buildCustomerRefundUrl(req);
         String dedupKey = "NOTIF:REFUND_REJECTED:" + req.getId() + ":" + safe(dedupSuffix, "1") + ":U" + customerId;
         createDeduplicated(customerId, "REFUND_REJECTED", dedupKey, title, message, targetUrl, req.getId(), null);
@@ -135,10 +135,10 @@ public class UserNotificationService {
 
         Long customerId = resolveCustomerUserId(req);
         if (customerId != null) {
-            String title = "Đã tiếp nhận khiếu nại " + appealCode;
-            String message = "Khiếu nại " + appealCode + " cho yêu cầu hoàn tiền #" + reqCode
-                    + " đã được gửi thành công và đang chờ Quản lý/Admin xem xét.\n"
-                    + "Nhấn vào đây để theo dõi tiến trình khiếu nại.";
+            String title = "Appeal Received: " + appealCode;
+            String message = "Your appeal " + appealCode + " for refund request #" + reqCode
+                    + " has been submitted successfully and is awaiting Manager/Admin review.\n"
+                    + "Click here to track your appeal progress.";
             createDeduplicated(customerId, "APPEAL_SUBMITTED",
                     "NOTIF:APPEAL_SUBMITTED:" + appeal.getId() + ":U" + customerId,
                     title, message, buildCustomerRefundUrl(req), req.getId(), appeal.getId());
@@ -152,9 +152,9 @@ public class UserNotificationService {
                 String targetUrl = "ADMIN".equalsIgnoreCase(reviewer.getRole())
                         ? "/admin/refunds?tab=appeals&appealId=" + appeal.getId()
                         : "/manager/dashboard?tab=appeals&appealId=" + appeal.getId();
-                String title = "Khiếu nại mới " + appealCode + " (#" + reqCode + ")";
-                String message = "Khách hàng đã gửi khiếu nại " + appealCode + " cho yêu cầu hoàn tiền #" + reqCode
-                        + ". Vui lòng kiểm tra và xử lý.";
+                String title = "New Appeal " + appealCode + " (#" + reqCode + ")";
+                String message = "Customer submitted appeal " + appealCode + " for refund request #" + reqCode
+                        + ". Please review and process it.";
                 createDeduplicated(reviewer.getUserId(), "APPEAL_SUBMITTED",
                         "NOTIF:APPEAL_SUBMITTED:" + appeal.getId() + ":U" + reviewer.getUserId(),
                         title, message, targetUrl, req.getId(), appeal.getId());
@@ -169,10 +169,10 @@ public class UserNotificationService {
         }
         String reqCode = safe(req.getRequestCode(), "#" + req.getId());
         String appealCode = safe(appeal.getAppealCode(), "#" + appeal.getId());
-        String title = "Khiếu nại " + appealCode + " đang được xem xét";
-        String message = "Khiếu nại " + appealCode + " cho yêu cầu hoàn tiền #" + reqCode
-                + " đã chuyển sang trạng thái Đang xem xét (APPEAL_UNDER_REVIEW). "
-                + "Chúng tôi sẽ thông báo ngay khi có kết quả.";
+        String title = "Appeal " + appealCode + " Under Review";
+        String message = "Your appeal " + appealCode + " for refund request #" + reqCode
+                + " is now Under Review (APPEAL_UNDER_REVIEW). "
+                + "We will notify you as soon as a decision is made.";
         createDeduplicated(customerId, "APPEAL_UNDER_REVIEW",
                 "NOTIF:APPEAL_UNDER_REVIEW:" + appeal.getId() + ":U" + customerId,
                 title, message, buildCustomerRefundUrl(req), req.getId(), appeal.getId());
@@ -184,15 +184,15 @@ public class UserNotificationService {
                                                 List<User> responsibleReviewers) {
         String reqCode = safe(req.getRequestCode(), "#" + req.getId());
         String appealCode = safe(appeal.getAppealCode(), "#" + appeal.getId());
-        String decision = safe(customerVisibleDecision, "Khiếu nại của bạn đã được chấp nhận.");
+        String decision = safe(customerVisibleDecision, "Your appeal has been accepted.");
 
         Long customerId = resolveCustomerUserId(req);
         if (customerId != null) {
-            String title = "Khiếu nại " + appealCode + " được chấp nhận — Yêu cầu hoàn tiền đã mở lại";
-            String message = "Khiếu nại " + appealCode + " cho yêu cầu hoàn tiền #" + reqCode + " đã được CHẤP NHẬN.\n\n"
-                    + "Phản hồi: " + decision + "\n\n"
-                    + "Yêu cầu hoàn tiền gốc #" + reqCode + " đã được mở lại sang trạng thái Đang xem xét (UNDER_REVIEW) "
-                    + "để thẩm định lại theo quy trình phê duyệt chuẩn. Lưu ý: khoản tiền chưa được duyệt chi tự động.";
+            String title = "Appeal " + appealCode + " Accepted — Refund Request Reopened";
+            String message = "Your appeal " + appealCode + " for refund request #" + reqCode + " has been ACCEPTED.\n\n"
+                    + "Response: " + decision + "\n\n"
+                    + "Your original refund request #" + reqCode + " has been reopened to Under Review (UNDER_REVIEW) "
+                    + "for re-evaluation under our standard approval process. Note: funds are not automatically disbursed at this stage.";
             createDeduplicated(customerId, "APPEAL_ACCEPTED",
                     "NOTIF:APPEAL_ACCEPTED:" + appeal.getId() + ":U" + customerId,
                     title, message, buildCustomerRefundUrl(req), req.getId(), appeal.getId());
@@ -206,9 +206,9 @@ public class UserNotificationService {
                 String targetUrl = "ADMIN".equalsIgnoreCase(reviewer.getRole())
                         ? "/admin/refunds?refundId=" + req.getId()
                         : "/manager/dashboard?refundId=" + req.getId();
-                String title = "Yêu cầu hoàn tiền #" + reqCode + " đã mở lại (UNDER_REVIEW)";
-                String message = "Khiếu nại " + appealCode + " đã được chấp nhận. Yêu cầu hoàn tiền #" + reqCode
-                        + " đã quay lại trạng thái UNDER_REVIEW và cần thẩm định phê duyệt theo quy trình thông thường.";
+                String title = "Refund Request #" + reqCode + " Reopened (UNDER_REVIEW)";
+                String message = "Appeal " + appealCode + " has been accepted. Refund request #" + reqCode
+                        + " has returned to UNDER_REVIEW status and requires review and approval under the standard workflow.";
                 createDeduplicated(reviewer.getUserId(), "REFUND_REOPENED_FOR_REVIEW",
                         "NOTIF:REFUND_REOPENED:" + appeal.getId() + ":U" + reviewer.getUserId(),
                         title, message, targetUrl, req.getId(), appeal.getId());
@@ -225,11 +225,11 @@ public class UserNotificationService {
         }
         String reqCode = safe(req.getRequestCode(), "#" + req.getId());
         String appealCode = safe(appeal.getAppealCode(), "#" + appeal.getId());
-        String decision = safe(customerVisibleDecision, "Khiếu nại không đủ căn cứ để thay đổi quyết định ban đầu.");
-        String title = "Khiếu nại " + appealCode + " không được chấp nhận";
-        String message = "Khiếu nại " + appealCode + " cho yêu cầu hoàn tiền #" + reqCode + " đã bị TỪ CHỐI.\n\n"
-                + "Lý do: " + decision + "\n\n"
-                + "Quyết định từ chối ban đầu đối với yêu cầu hoàn tiền #" + reqCode + " được giữ nguyên.";
+        String decision = safe(customerVisibleDecision, "The appeal did not provide sufficient grounds to overturn the original decision.");
+        String title = "Appeal " + appealCode + " Rejected";
+        String message = "Your appeal " + appealCode + " for refund request #" + reqCode + " has been REJECTED.\n\n"
+                + "Reason: " + decision + "\n\n"
+                + "The original rejection decision for refund request #" + reqCode + " remains unchanged.";
         createDeduplicated(customerId, "APPEAL_REJECTED",
                 "NOTIF:APPEAL_REJECTED:" + appeal.getId() + ":U" + customerId,
                 title, message, buildCustomerRefundUrl(req), req.getId(), appeal.getId());
@@ -292,10 +292,10 @@ public class UserNotificationService {
             return;
         }
         String code = safe(req.getRequestCode(), "#" + req.getId());
-        String title = "Yêu cầu bổ sung thông tin cho đơn hoàn tiền #" + code;
-        String message = "Bộ phận thẩm định cần bạn bổ sung thêm thông tin cho yêu cầu hoàn tiền #" + code + ":\n\n"
-                + safe(question, "Vui lòng cung cấp thêm thông tin xác minh.") + "\n\n"
-                + "Nhấn vào đây để phản hồi trực tiếp trên trang chi tiết yêu cầu hoàn tiền.";
+        String title = "Additional Information Needed for Refund Request #" + code;
+        String message = "Our verification team requires additional information for refund request #" + code + ":\n\n"
+                + safe(question, "Please provide additional verification details.") + "\n\n"
+                + "Click here to respond directly on the refund request details page.";
         createDeduplicated(customerId, "REFUND_MORE_INFO",
                 "NOTIF:REFUND_MORE_INFO:" + req.getId() + ":" + commId + ":U" + customerId,
                 title, message, buildCustomerRefundUrl(req), req.getId(), null);
@@ -312,10 +312,10 @@ public class UserNotificationService {
                 : (req.getApprovedCashTotal() != null ? req.getApprovedCashTotal() : BigDecimal.ZERO);
         String formattedAmount = NumberFormat.getInstance(Locale.forLanguageTag("vi-VN")).format(amount) + " VND";
         String refId = tx != null ? safe(tx.getReferenceId(), "PO-" + tx.getId()) : code;
-        String title = "Chi trả hoàn tiền thành công cho đơn #" + code;
-        String message = "Khoản hoàn tiền " + formattedAmount + " cho yêu cầu #" + code
-                + " đã được chi trả qua PayOS (mã giao dịch: " + refId + "). "
-                + "Nhấn vào đây để xem chi tiết đơn hoàn tiền.";
+        String title = "Refund Payout Succeeded for Request #" + code;
+        String message = "Your refund of " + formattedAmount + " for request #" + code
+                + " has been disbursed via PayOS (transaction ref: " + refId + "). "
+                + "Click here to view your refund request details.";
         createDeduplicated(customerId, "REFUND_PAYOUT_SUCCEEDED",
                 "NOTIF:REFUND_PAYOUT_SUCCEEDED:" + req.getId() + ":" + refId + ":U" + customerId,
                 title, message, buildCustomerRefundUrl(req), req.getId(), null);
@@ -323,11 +323,11 @@ public class UserNotificationService {
 
     public void notifyManagerCinemaAssigned(User manager, Cinema cinema, Long assignmentId, String reason) {
         if (manager == null || manager.getUserId() == null || cinema == null) return;
-        String title = "Bạn được phân công quản lý rạp " + safe(cinema.getCinemaName(), "#" + cinema.getCinemaId());
-        String message = "Quản trị viên đã phân công bạn làm Quản lý vận hành tại rạp "
-                + safe(cinema.getCinemaName(), "#" + cinema.getCinemaId()) + ".\nLý do: "
-                + safe(reason, "Phân công vận hành rạp.")
-                + "\nBạn có toàn quyền thẩm định, xử lý khiếu nại, quản lý sự cố và chi trả PayOS cho rạp này.";
+        String title = "Assigned as Cinema Manager for " + safe(cinema.getCinemaName(), "#" + cinema.getCinemaId());
+        String message = "An administrator has assigned you as Operations Manager for "
+                + safe(cinema.getCinemaName(), "#" + cinema.getCinemaId()) + ".\nReason: "
+                + safe(reason, "Cinema operations assignment.")
+                + "\nYou have full authority to review refunds, handle appeals, manage incidents, and process PayOS payouts for this cinema.";
         createDeduplicated(manager.getUserId(), "MANAGER_CINEMA_ASSIGNED",
                 "NOTIF:MCA_ASSIGNED:" + assignmentId + ":U" + manager.getUserId(),
                 title, message, "/manager/refunds", null, null);
@@ -335,10 +335,10 @@ public class UserNotificationService {
 
     public void notifyManagerAssignmentRevoked(User manager, Cinema cinema, Long assignmentId, String reason) {
         if (manager == null || manager.getUserId() == null || cinema == null) return;
-        String title = "Quyền phụ trách rạp " + safe(cinema.getCinemaName(), "#" + cinema.getCinemaId()) + " đã kết thúc";
-        String message = "Phân công quản lý của bạn tại rạp "
-                + safe(cinema.getCinemaName(), "#" + cinema.getCinemaId()) + " đã được thu hồi/chấm dứt.\nLý do: "
-                + safe(reason, "Điều chỉnh phân công quản lý.");
+        String title = "Cinema Management Assignment Ended for " + safe(cinema.getCinemaName(), "#" + cinema.getCinemaId());
+        String message = "Your management assignment for "
+                + safe(cinema.getCinemaName(), "#" + cinema.getCinemaId()) + " has been revoked/ended.\nReason: "
+                + safe(reason, "Management assignment adjustment.");
         createDeduplicated(manager.getUserId(), "MANAGER_ASSIGNMENT_REVOKED",
                 "NOTIF:MCA_REVOKED:" + assignmentId + ":U" + manager.getUserId(),
                 title, message, "/manager/refunds", null, null);
@@ -346,11 +346,11 @@ public class UserNotificationService {
 
     public void notifyManagerHandover(User recipient, Cinema cinema, String handoverCode, String roleLabel, String reason) {
         if (recipient == null || recipient.getUserId() == null || cinema == null) return;
-        String title = "Bàn giao vận hành hoàn tiền tại rạp " + safe(cinema.getCinemaName(), "#" + cinema.getCinemaId())
+        String title = "Refund Operations Handover for " + safe(cinema.getCinemaName(), "#" + cinema.getCinemaId())
                 + " [" + safe(handoverCode, "HO") + "]";
-        String message = "Biên bản bàn giao " + safe(handoverCode, "") + " (" + safe(roleLabel, "Bàn giao") + ") "
-                + "tại rạp " + safe(cinema.getCinemaName(), "") + ".\nLý do: " + safe(reason, "Bàn giao quyền vận hành.")
-                + "\nToàn bộ lịch sử xử lý và giao dịch PayOS đang chạy vẫn được giữ nguyên mã tham chiếu.";
+        String message = "Handover record " + safe(handoverCode, "") + " (" + safe(roleLabel, "Handover") + ") "
+                + "at " + safe(cinema.getCinemaName(), "") + ".\nReason: " + safe(reason, "Operational authority handover.")
+                + "\nAll processing history and in-flight PayOS payout transactions retain their original reference codes.";
         createDeduplicated(recipient.getUserId(), "MANAGER_HANDOVER",
                 "NOTIF:HANDOVER:" + safe(handoverCode, "0") + ":U" + recipient.getUserId(),
                 title, message, "/manager/refunds", null, null);
@@ -358,11 +358,11 @@ public class UserNotificationService {
 
     public void notifyAdminsCinemaUnassigned(List<User> admins, Cinema cinema, String handoverCode, String reason) {
         if (admins == null || cinema == null) return;
-        String title = "Cảnh báo: Rạp " + safe(cinema.getCinemaName(), "#" + cinema.getCinemaId()) + " hiện chưa có Quản lý hoạt động";
-        String message = "Rạp " + safe(cinema.getCinemaName(), "#" + cinema.getCinemaId())
-                + " vừa chuyển sang trạng thái chưa có Quản lý phụ trách hoạt động (" + safe(handoverCode, "Replacement Queue") + ").\n"
-                + "Lý do: " + safe(reason, "Thu hồi/tạm ngưng Quản lý.")
-                + "\nVui lòng vào Hàng đợi Tiếp quản Vận hành để theo dõi hoặc tiếp quản thay thế.";
+        String title = "Alert: Cinema " + safe(cinema.getCinemaName(), "#" + cinema.getCinemaId()) + " Currently Has No Active Manager";
+        String message = "Cinema " + safe(cinema.getCinemaName(), "#" + cinema.getCinemaId())
+                + " has transitioned to having no active assigned Manager (" + safe(handoverCode, "Replacement Queue") + ").\n"
+                + "Reason: " + safe(reason, "Manager revoked or suspended.")
+                + "\nPlease check the Replacement Operations Queue to monitor or take over operations.";
         for (User adm : admins) {
             if (adm == null || adm.getUserId() == null) continue;
             createDeduplicated(adm.getUserId(), "CINEMA_UNASSIGNED_ALERT",
@@ -373,8 +373,8 @@ public class UserNotificationService {
 
     public void notifyAdminsAnomalyAlert(List<User> admins, OperationalAnomalyAlert alert) {
         if (admins == null || alert == null || alert.getAlertCode() == null) return;
-        String title = "[Cảnh báo vận hành - " + safe(alert.getSeverity(), "MEDIUM") + "] " + safe(alert.getTitle(), alert.getAlertType());
-        String message = safe(alert.getDescription(), "Phát hiện bất thường vận hành cần kiểm tra.");
+        String title = "[Operational Alert - " + safe(alert.getSeverity(), "MEDIUM") + "] " + safe(alert.getTitle(), alert.getAlertType());
+        String message = safe(alert.getDescription(), "Operational anomaly detected requiring review.");
         for (User adm : admins) {
             if (adm == null || adm.getUserId() == null) continue;
             createDeduplicated(adm.getUserId(), "OPERATIONAL_ANOMALY_ALERT",
@@ -387,10 +387,10 @@ public class UserNotificationService {
         if (req == null || vr == null || vr.getNewVoucherCode() == null) return;
         Long recipientId = resolveCustomerUserId(req);
         if (recipientId == null) return;
-        String title = "Voucher hoàn lại mới đã được cấp: " + vr.getNewVoucherCode();
-        String message = "Quyền lợi voucher từ yêu cầu hoàn tiền " + req.getRequestCode()
-                + " đã được khôi phục với mã mới " + vr.getNewVoucherCode()
-                + " (trị giá " + safe(vr.getRecoveryAmount() != null ? vr.getRecoveryAmount().toBigInteger().toString() : "0", "0") + " VND, dùng 1 lần, không cộng dồn).";
+        String title = "New Recovery Voucher Issued: " + vr.getNewVoucherCode();
+        String message = "Your voucher benefit from refund request " + req.getRequestCode()
+                + " has been restored with new code " + vr.getNewVoucherCode()
+                + " (value " + safe(vr.getRecoveryAmount() != null ? vr.getRecoveryAmount().toBigInteger().toString() : "0", "0") + " VND, single-use, non-stackable).";
         createDeduplicated(recipientId, "VOUCHER_RESTORED",
                 "NOTIF:VOUCHER:" + req.getId() + ":" + vr.getNewVoucherCode(),
                 title, message, buildCustomerRefundUrl(req), req.getId(), null);
@@ -398,10 +398,10 @@ public class UserNotificationService {
 
     public void notifyFnbUnavailable(Booking booking, FnbCompensationCase fnbCase) {
         if (booking == null || booking.getUser() == null || fnbCase == null) return;
-        String title = "Thông báo hết món F&B đã thanh toán: " + safe(fnbCase.getAffectedItemLabel(), fnbCase.getCaseCode());
-        String message = "Món " + safe(fnbCase.getAffectedItemLabel(), "F&B")
-                + " trong đơn " + safe(booking.getBookingCode(), "")
-                + " hiện không thể cung cấp. Bạn có quyền được hoàn tiền bắt buộc hoặc tự nguyện chọn món thay thế nếu rạp đề xuất.";
+        String title = "Paid F&B Item Unavailable: " + safe(fnbCase.getAffectedItemLabel(), fnbCase.getCaseCode());
+        String message = "Item " + safe(fnbCase.getAffectedItemLabel(), "F&B")
+                + " in booking " + safe(booking.getBookingCode(), "")
+                + " is currently unavailable. You are entitled to a full refund or may voluntarily accept a substitute item if offered by the cinema.";
         createDeduplicated(booking.getUser().getUserId(), "FNB_ITEM_UNAVAILABLE",
                 "NOTIF:FNB_UNAVAIL:" + fnbCase.getCaseCode(),
                 title, message, "/my-refunds", fnbCase.getLinkedRefundRequestId(), null);
@@ -409,9 +409,9 @@ public class UserNotificationService {
 
     public void notifyFnbSubstituteOffered(Booking booking, FnbCompensationCase fnbCase) {
         if (booking == null || booking.getUser() == null || fnbCase == null) return;
-        String title = "Đề xuất món thay thế F&B cho đơn " + safe(booking.getBookingCode(), "");
-        String message = "Quản lý đề xuất thay thế: " + safe(fnbCase.getOfferedSubstituteDescription(), "Sản phẩm tương đương")
-                + ". Bạn hoàn toàn có quyền từ chối để nhận hoàn tiền ngay.";
+        String title = "F&B Substitute Offered for Booking " + safe(booking.getBookingCode(), "");
+        String message = "The manager has offered a substitute: " + safe(fnbCase.getOfferedSubstituteDescription(), "Equivalent product")
+                + ". You have every right to decline and receive an immediate refund.";
         createDeduplicated(booking.getUser().getUserId(), "FNB_SUBSTITUTE_OFFERED",
                 "NOTIF:FNB_SUB:" + fnbCase.getCaseCode(),
                 title, message, "/my-refunds", fnbCase.getLinkedRefundRequestId(), null);
@@ -419,9 +419,9 @@ public class UserNotificationService {
 
     public void notifyFnbReplacementScheduled(Booking booking, FnbCompensationCase fnbCase) {
         if (booking == null || booking.getUser() == null || fnbCase == null) return;
-        String title = "Đã lên lịch giao lại / thay thế món: " + safe(fnbCase.getAffectedItemLabel(), fnbCase.getCaseCode());
-        String message = "Yêu cầu giao lại / thay thế (" + fnbCase.getCaseCode() + ") cho đơn "
-                + safe(booking.getBookingCode(), "") + " đã được lên lịch.";
+        String title = "F&B Redelivery / Replacement Scheduled: " + safe(fnbCase.getAffectedItemLabel(), fnbCase.getCaseCode());
+        String message = "Your redelivery / replacement request (" + fnbCase.getCaseCode() + ") for booking "
+                + safe(booking.getBookingCode(), "") + " has been scheduled.";
         createDeduplicated(booking.getUser().getUserId(), "FNB_REPLACEMENT_SCHEDULED",
                 "NOTIF:FNB_SCHED:" + fnbCase.getCaseCode(),
                 title, message, "/my-refunds", fnbCase.getLinkedRefundRequestId(), null);
@@ -429,8 +429,8 @@ public class UserNotificationService {
 
     public void notifyFnbReplacementCompleted(Booking booking, FnbCompensationCase fnbCase) {
         if (booking == null || booking.getUser() == null || fnbCase == null) return;
-        String title = "Hoàn tất giao lại / thay thế F&B: " + safe(fnbCase.getAffectedItemLabel(), fnbCase.getCaseCode());
-        String message = "Khách hàng đã nhận sản phẩm thay thế/giao bù cho hồ sơ " + fnbCase.getCaseCode() + ".";
+        String title = "F&B Redelivery / Replacement Completed: " + safe(fnbCase.getAffectedItemLabel(), fnbCase.getCaseCode());
+        String message = "Customer has received the replacement/redelivered item for case " + fnbCase.getCaseCode() + ".";
         createDeduplicated(booking.getUser().getUserId(), "FNB_REPLACEMENT_COMPLETED",
                 "NOTIF:FNB_COMP:" + fnbCase.getCaseCode(),
                 title, message, "/my-refunds", fnbCase.getLinkedRefundRequestId(), null);
@@ -438,8 +438,8 @@ public class UserNotificationService {
 
     public void notifyStaffExplanationRequested(User staff, IncidentReport ir, String prompt) {
         if (staff == null || staff.getUserId() == null || ir == null) return;
-        String title = "Yêu cầu giải trình sự cố " + safe(ir.getIncidentCode(), "");
-        String message = "Quản lý yêu cầu bạn giải trình về sự cố " + safe(ir.getTitle(), "") + ".\nNội dung yêu cầu: " + safe(prompt, "Vui lòng cung cấp giải trình và minh chứng.");
+        String title = "Incident Explanation Requested: " + safe(ir.getIncidentCode(), "");
+        String message = "Manager requested your explanation regarding incident " + safe(ir.getTitle(), "") + ".\nRequest details: " + safe(prompt, "Please provide an explanation and supporting evidence.");
         createDeduplicated(staff.getUserId(), "STAFF_EXPLANATION_REQUESTED",
                 "NOTIF:STAFF_EXP_REQ:" + ir.getId() + ":" + safe(ir.getStaffExplanationRequestedAt() != null ? ir.getStaffExplanationRequestedAt().toString() : "", "0"),
                 title, message, "/staff/incidents", null, null);
@@ -447,9 +447,9 @@ public class UserNotificationService {
 
     public void notifyManagerStaffExplanationSubmitted(List<User> managers, IncidentReport ir, User staff) {
         if (managers == null || ir == null) return;
-        String title = "Nhân viên đã gửi giải trình sự cố " + safe(ir.getIncidentCode(), "");
-        String message = "Nhân viên " + (staff != null ? safe(staff.getFullName(), staff.getEmail()) : "-")
-                + " đã nộp giải trình cho sự cố " + safe(ir.getIncidentCode(), "") + ".";
+        String title = "Staff Submitted Explanation for Incident " + safe(ir.getIncidentCode(), "");
+        String message = "Staff member " + (staff != null ? safe(staff.getFullName(), staff.getEmail()) : "-")
+                + " has submitted an explanation for incident " + safe(ir.getIncidentCode(), "") + ".";
         for (User mgr : managers) {
             if (mgr == null || mgr.getUserId() == null) continue;
             createDeduplicated(mgr.getUserId(), "STAFF_EXPLANATION_SUBMITTED",
@@ -460,9 +460,9 @@ public class UserNotificationService {
 
     public void notifyConflictOfInterestRerouted(List<User> recipients, IncidentReport ir, User conflictedManager) {
         if (recipients == null || ir == null) return;
-        String title = "Xung đột lợi ích: Chuyển xử lý sự cố " + safe(ir.getIncidentCode(), "");
-        String message = "Quản lý " + (conflictedManager != null ? safe(conflictedManager.getFullName(), conflictedManager.getEmail()) : "")
-                + " có liên quan trực tiếp đến sự cố " + safe(ir.getIncidentCode(), "") + " và không được tự thẩm định.";
+        String title = "Conflict of Interest: Incident " + safe(ir.getIncidentCode(), "") + " Rerouted";
+        String message = "Manager " + (conflictedManager != null ? safe(conflictedManager.getFullName(), conflictedManager.getEmail()) : "")
+                + " is directly involved in incident " + safe(ir.getIncidentCode(), "") + " and cannot self-review.";
         for (User u : recipients) {
             if (u == null || u.getUserId() == null) continue;
             createDeduplicated(u.getUserId(), "CONFLICT_OF_INTEREST_REROUTED",
@@ -485,24 +485,24 @@ public class UserNotificationService {
         String cinemaName = incident.getCinema() != null ? incident.getCinema().getCinemaName() : "BOX Cinema";
         String formattedCash = NumberFormat.getInstance(Locale.forLanguageTag("vi-VN"))
                 .format(estimatedCashVnd != null ? estimatedCashVnd : BigDecimal.ZERO) + " VND";
-        String title = "Thông báo hủy suất chiếu – Đơn " + safe(booking.getBookingCode(), "#" + booking.getBookingId());
+        String title = "Showtime Cancellation Notice – Booking " + safe(booking.getBookingCode(), "#" + booking.getBookingId());
         StringBuilder msg = new StringBuilder();
-        msg.append("Rạp ").append(safe(cinemaName, "BOX Cinema"))
-                .append(" thông báo suất chiếu ")
+        msg.append("Cinema ").append(safe(cinemaName, "BOX Cinema"))
+                .append(" regrets to inform you that the showtime for ")
                 .append(safe(movieTitle, ""))
-                .append(" của đơn ").append(safe(booking.getBookingCode(), ""))
-                .append(" đã bị hủy do: ")
-                .append(safe(incident.getCustomerFacingExplanation(), safe(incident.getDescription(), "Sự cố vận hành.")))
-                .append("\nSố tiền hoàn dự kiến: ").append(formattedCash);
+                .append(" under booking ").append(safe(booking.getBookingCode(), ""))
+                .append(" has been cancelled due to: ")
+                .append(safe(incident.getCustomerFacingExplanation(), safe(incident.getDescription(), "Operational incident.")))
+                .append("\nEstimated cash refund: ").append(formattedCash);
         if (estimatedVoucherVnd != null && estimatedVoucherVnd.compareTo(BigDecimal.ZERO) > 0) {
-            msg.append(" (+ khôi phục voucher ")
+            msg.append(" (+ voucher restoration of ")
                     .append(NumberFormat.getInstance(Locale.forLanguageTag("vi-VN")).format(estimatedVoucherVnd))
-                    .append(" VND sau khi chi tiền hoàn tất)");
+                    .append(" VND after payout completes)");
         }
         if (linkedRefundOrNull != null) {
-            msg.append("\nMã hồ sơ hoàn tiền tự động: #").append(linkedRefundOrNull.getRequestCode());
+            msg.append("\nAuto-generated refund case code: #").append(linkedRefundOrNull.getRequestCode());
         }
-        msg.append("\nBạn không cần gửi yêu cầu hoàn tiền trùng. Nhấn vào đây để theo dõi và xác nhận tài khoản nhận tiền.");
+        msg.append("\nYou do not need to submit a duplicate refund request. Click here to track your refund and confirm your payout bank account.");
         String targetUrl = linkedRefundOrNull != null ? buildCustomerRefundUrl(linkedRefundOrNull) : "/my-refunds";
         Long refundId = linkedRefundOrNull != null ? linkedRefundOrNull.getId() : null;
         createDeduplicated(customer.getUserId(), "SHOWTIME_CANCELLED",
@@ -527,7 +527,7 @@ public class UserNotificationService {
     private void requireAuthenticatedUser(Long userId) {
         if (userId == null) {
             throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED",
-                    "Vui lòng đăng nhập để xem thông báo.");
+                    "Please sign in to view notifications.");
         }
     }
 

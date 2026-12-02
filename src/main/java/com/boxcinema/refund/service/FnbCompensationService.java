@@ -120,7 +120,7 @@ public class FnbCompensationService {
                         booking, null, false, getComplaintWindowHours(), fulfilledAt, refundDeadlineService.now());
                 if (eval.deadlineExceeded() && "STAFF".equalsIgnoreCase(actor.getRole())) {
                     throw new BusinessException(HttpStatus.CONFLICT, "FNB_COMPLAINT_WINDOW_EXCEEDED",
-                            "Thời hạn khiếu nại F&B sau khi nhận món đã hết; chuyển Quản lý xem xét ngoại lệ.");
+                            "The post-delivery F&B complaint window has expired; routed to Manager for exception review.");
                 }
             }
         }
@@ -189,8 +189,8 @@ public class FnbCompensationService {
             incReq.setSeverity(foodSafetyAlert ? "HIGH" : "MEDIUM");
             incReq.setAffectedProductLabel(label);
             incReq.setAffectedQuantity(quantity);
-            incReq.setTitle((foodSafetyAlert ? "[An toàn thực phẩm] " : "[Sự cố F&B] ") + label);
-            incReq.setDescription(note != null && !note.isBlank() ? note.trim() : ("Báo cáo sự cố F&B: " + cleanType));
+            incReq.setTitle((foodSafetyAlert ? "[Food Safety] " : "[F&B Incident] ") + label);
+            incReq.setDescription(note != null && !note.isBlank() ? note.trim() : ("F&B incident report: " + cleanType));
             IncidentResponseDto createdInc = incidentService.createIncident(incReq, actor.getUserId());
             fnbCase.setLinkedIncidentId(createdInc.getId());
         }
@@ -236,10 +236,10 @@ public class FnbCompensationService {
                 && !"SUBSTITUTE_ACCEPTED".equalsIgnoreCase(fnbCase.getStatus())
                 && !"REPLACEMENT_COMPLETED".equalsIgnoreCase(fnbCase.getStatus())) {
             throw new BusinessException(HttpStatus.CONFLICT, "MANDATORY_REFUND_UNAVAILABLE_ITEM",
-                    "Món F&B đã thanh toán nhưng rạp không thể cung cấp BẮT BUỘC phải hoàn tiền hoặc được khách hàng tự nguyện đồng ý thay thế — không được từ chối.");
+                    "Paid F&B items that the cinema cannot fulfill MUST be refunded or voluntarily accepted as a replacement by the customer — cannot be rejected.");
         }
         if (reason == null || reason.trim().length() < 5) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "REASON_REQUIRED", "Lý do đóng/từ chối phải có ít nhất 5 ký tự.");
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "REASON_REQUIRED", "Closing/rejection reason must be at least 5 characters.");
         }
         fnbCase.setStatus("CLOSED");
         fnbCase.setManagerNote(reason.trim());
@@ -255,7 +255,7 @@ public class FnbCompensationService {
         authorityService.requireOperationalAuthority(actorUserId, fnbCase.getCinemaId(), "FNB_OFFER_SUBSTITUTE", null);
         if (substituteDescription == null || substituteDescription.isBlank()) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "SUBSTITUTE_DESCRIPTION_REQUIRED",
-                    "Mô tả sản phẩm thay thế đề xuất là bắt buộc.");
+                    "A description of the proposed replacement item is required.");
         }
         fnbCase.setOfferedSubstituteDescription(substituteDescription.trim());
         fnbCase.setStatus("SUBSTITUTE_OFFERED");
@@ -274,7 +274,7 @@ public class FnbCompensationService {
     @Transactional
     public Map<String, Object> submitCustomerDecision(Long caseId, boolean acceptSubstitute, String note, Long customerUserId) {
         if (customerUserId == null) {
-            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Vui lòng đăng nhập.");
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Please sign in to continue.");
         }
         FnbCompensationCase fnbCase = caseRepository.findByIdForUpdate(caseId)
                 .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "FNB_CASE_NOT_FOUND", "F&B case not found."));
@@ -282,7 +282,7 @@ public class FnbCompensationService {
                 .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "BOOKING_NOT_FOUND", "Booking not found."));
         if (booking.getUser() == null || !customerUserId.equals(booking.getUser().getUserId())) {
             throw new BusinessException(HttpStatus.FORBIDDEN, "FNB_CASE_ACCESS_DENIED",
-                    "Bạn không có quyền quyết định trên đơn hàng của khách hàng khác.");
+                    "You do not have permission to act on another customer's order.");
         }
         fnbCase.setCustomerDecision(acceptSubstitute ? "ACCEPTED_SUBSTITUTE" : "DECLINED_SUBSTITUTE");
         fnbCase.setCustomerDecisionNote(note != null ? note.trim() : null);
@@ -301,7 +301,7 @@ public class FnbCompensationService {
         if ("PAID_BUT_UNAVAILABLE".equalsIgnoreCase(fnbCase.getIssueType())
                 && !"SUBSTITUTE_ACCEPTED".equalsIgnoreCase(fnbCase.getStatus())) {
             throw new BusinessException(HttpStatus.CONFLICT, "SUBSTITUTE_ACCEPTANCE_REQUIRED",
-                    "Không thể ép khách nhận món thay thế: Khách hàng chưa tự nguyện chấp nhận đề xuất thay thế.");
+                    "Cannot force replacement: customer has not voluntarily accepted the proposed replacement.");
         }
         fnbCase.setStatus("REPLACEMENT_SCHEDULED");
         fnbCase.setReplacementScheduledAt(scheduledAt != null ? scheduledAt : LocalDateTime.now().plusMinutes(15));
@@ -326,12 +326,12 @@ public class FnbCompensationService {
                 actorUserId, fnbCase.getCinemaId(), "FNB_CONFIRM_REPLACEMENT", null);
         if ("MANDATORY_REFUND_CREATED".equalsIgnoreCase(fnbCase.getStatus())) {
             throw new BusinessException(HttpStatus.CONFLICT, "DUPLICATE_COMPENSATION_FORBIDDEN",
-                    "Hồ sơ này đã chuyển sang hoàn tiền bắt buộc; không thể cấp trùng thay thế.");
+                    "This case has already been escalated to mandatory refund; cannot issue a duplicate replacement.");
         }
         if ("PAID_BUT_UNAVAILABLE".equalsIgnoreCase(fnbCase.getIssueType())
                 && !Set.of("SUBSTITUTE_ACCEPTED", "REPLACEMENT_SCHEDULED").contains(fnbCase.getStatus())) {
             throw new BusinessException(HttpStatus.CONFLICT, "SUBSTITUTE_ACCEPTANCE_REQUIRED",
-                    "Món hết hàng chỉ được xác nhận thay thế khi Khách hàng đã tự nguyện chọn món thay thế.");
+                    "Out-of-stock items can only be confirmed for replacement once the customer has voluntarily chosen the replacement.");
         }
 
         long compensatedValueVnd = 0L;
@@ -409,15 +409,15 @@ public class FnbCompensationService {
         if ("REPLACEMENT_COMPLETED".equalsIgnoreCase(fnbCase.getStatus())
                 && (documentedExceptionReason == null || documentedExceptionReason.isBlank())) {
             throw new BusinessException(HttpStatus.CONFLICT, "DUPLICATE_COMPENSATION_FORBIDDEN",
-                    "Sản phẩm đã hoàn tất thay thế; không được hoàn tiền trùng cho cùng lỗi nếu không có lý do ngoại lệ được ghi nhận.");
+                    "Replacement has already been completed; cannot issue a duplicate refund for the same issue without a recorded exception reason.");
         }
         if (fnbCase.getLinkedRefundRequestId() != null) {
             throw new BusinessException(HttpStatus.CONFLICT, "REFUND_ALREADY_LINKED",
-                    "Hồ sơ F&B này đã liên kết yêu cầu hoàn tiền #" + fnbCase.getLinkedRefundRequestId());
+                    "This F&B case is already linked to refund request #" + fnbCase.getLinkedRefundRequestId());
         }
         if (fnbCase.isRequiresComponentPricingInvestigation() && (managerNote == null || managerNote.isBlank())) {
             throw new BusinessException(HttpStatus.CONFLICT, "COMPONENT_PRICING_INVESTIGATION_REQUIRED",
-                    "Combo thiếu cấu hình giá thành phần: Quản lý cần ghi rõ cơ sở điều tra giá trước khi tạo hoàn tiền.");
+                    "Combo component price configuration is missing: Manager must document the pricing investigation basis before creating a refund.");
         }
         Booking booking = bookingRepository.findById(fnbCase.getBookingId())
                 .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "BOOKING_NOT_FOUND", "Booking not found."));
@@ -429,7 +429,7 @@ public class FnbCompensationService {
         submitDto.setPurchaseEmail(email);
         submitDto.setReasonCategory("PAID_BUT_UNAVAILABLE".equalsIgnoreCase(fnbCase.getIssueType())
                 ? "FNB_PAID_BUT_UNAVAILABLE" : fnbCase.getIssueType());
-        submitDto.setDescription("Bồi hoàn F&B (" + fnbCase.getCaseCode() + "): " + fnbCase.getAffectedItemLabel()
+        submitDto.setDescription("F&B Compensation (" + fnbCase.getCaseCode() + "): " + fnbCase.getAffectedItemLabel()
                 + (managerNote != null && !managerNote.isBlank() ? " — " + managerNote.trim() : ""));
         submitDto.setToBin(toBin);
         submitDto.setToAccountNumber(toAccountNumber);

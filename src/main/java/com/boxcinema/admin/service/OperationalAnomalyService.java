@@ -111,7 +111,7 @@ public class OperationalAnomalyService {
                 if (paid != null && paid.getAmount() != null && r.getApprovedCashTotal().compareTo(paid.getAmount()) > 0) {
                     persistAlertIfNew("REFUND_EXCEEDS_SETTLED", "CRITICAL",
                             cinemaId, reviewerId, r.getId(), null, null, null,
-                            "Số tiền hoàn vượt quá thanh toán thực tế (#" + r.getRequestCode() + ")",
+                            "Refund amount exceeds net paid amount (#" + r.getRequestCode() + ")",
                             "Approved " + r.getApprovedCashTotal() + " VND > PAID " + paid.getAmount() + " VND.",
                             Map.of("refundRequestCode", r.getRequestCode(), "approved", r.getApprovedCashTotal(), "paid", paid.getAmount()),
                             "EXCEEDS_SETTLED:" + r.getId(), created);
@@ -121,7 +121,7 @@ public class OperationalAnomalyService {
             if (r.getCustomerUser() != null && reviewerId != null && reviewerId.equals(r.getCustomerUser().getUserId())) {
                 persistAlertIfNew("SELF_RELATED_ACTIVITY", "HIGH",
                         cinemaId, reviewerId, r.getId(), null, null, null,
-                        "Phát hiện hoạt động tự thẩm định/tự liên quan (#" + r.getRequestCode() + ")",
+                        "Self-review / self-involvement detected (#" + r.getRequestCode() + ")",
                         "Reviewer ID matches customer user ID on refund request " + r.getRequestCode() + ".",
                         Map.of("refundRequestCode", r.getRequestCode(), "userId", reviewerId),
                         "SELF_ACTIVITY:" + r.getId() + ":" + reviewerId, created);
@@ -136,7 +136,7 @@ public class OperationalAnomalyService {
             if (failedOrUnknown >= 2) {
                 persistAlertIfNew("REPEATED_FAILED_OR_UNKNOWN_PAYOUT", "HIGH",
                         cinemaId, reviewerId, r.getId(), null, null, reqPayouts.get(0).getId(),
-                        "Nhiều giao dịch Payout FAILED/UNKNOWN liên tiếp (#" + r.getRequestCode() + ")",
+                        "Repeated FAILED/UNKNOWN payout transactions (#" + r.getRequestCode() + ")",
                         "Detected " + failedOrUnknown + " FAILED/UNKNOWN PayOS payout attempts on " + r.getRequestCode() + ".",
                         Map.of("refundRequestCode", r.getRequestCode(), "failedOrUnknownCount", failedOrUnknown),
                         "REPEATED_FAIL_PO:" + r.getId() + ":" + failedOrUnknown, created);
@@ -146,7 +146,7 @@ public class OperationalAnomalyService {
             if (succeededCount >= 2) {
                 persistAlertIfNew("DUPLICATE_PAYOUT_REFERENCE", "CRITICAL",
                         cinemaId, reviewerId, r.getId(), null, null, reqPayouts.get(0).getId(),
-                        "Nghi vấn trùng chi PayOS Payout (#" + r.getRequestCode() + ")",
+                        "Suspected duplicate PayOS payout (#" + r.getRequestCode() + ")",
                         "Found " + succeededCount + " SUCCEEDED payouts on refund " + r.getRequestCode() + ".",
                         Map.of("refundRequestCode", r.getRequestCode(), "succeededCount", succeededCount),
                         "DUP_SUCCEEDED_PO:" + r.getId() + ":" + succeededCount, created);
@@ -163,7 +163,7 @@ public class OperationalAnomalyService {
                 Long cId = sample.getCinema() != null ? sample.getCinema().getCinemaId() : null;
                 persistAlertIfNew("DUPLICATE_REFUND_ATTEMPT", "MEDIUM",
                         cId, null, sample.getId(), null, null, null,
-                        "Nhiều yêu cầu hoàn tiền lặp trên cùng đơn hàng",
+                        "Multiple repeated refund requests on the same order",
                         "Booking #" + (sample.getBooking() != null ? sample.getBooking().getBookingCode() : e.getKey())
                                 + " has " + activeReqs.size() + " refund requests.",
                         Map.of("bookingId", e.getKey(), "count", activeReqs.size()),
@@ -180,7 +180,7 @@ public class OperationalAnomalyService {
                         ? p.getRefundRequest().getCinema().getCinemaId() : null;
                 persistAlertIfNew("DUPLICATE_PAYOUT_REFERENCE", "CRITICAL",
                         cId, p.getInitiatedBy(), rId, null, null, p.getId(),
-                        "Trùng mã tham chiếu chi trả PayOS: " + e.getKey(),
+                        "Duplicate PayOS payout reference ID: " + e.getKey(),
                         "Reference ID " + e.getKey() + " appeared " + e.getValue().size() + " times.",
                         Map.of("referenceId", e.getKey(), "count", e.getValue().size()),
                         "DUP_REF:" + e.getKey() + ":" + e.getValue().size(), created);
@@ -193,7 +193,7 @@ public class OperationalAnomalyService {
             if (changes >= 3) {
                 persistAlertIfNew("REPEATED_ASSIGNMENT_CHANGES", "MEDIUM",
                         c.getCinemaId(), null, null, null, null, null,
-                        "Thay đổi Quản lý liên tục tại rạp " + c.getCinemaName(),
+                        "Frequent manager changes at " + c.getCinemaName(),
                         "Recorded " + changes + " manager assignment records in the last 7 days for " + c.getCinemaName() + ".",
                         Map.of("cinemaId", c.getCinemaId(), "changesLast7Days", changes),
                         "REP_ASSIGN:" + c.getCinemaId() + ":" + changes, created);
@@ -206,7 +206,7 @@ public class OperationalAnomalyService {
                 User mgr = userRepository.findById(e.getKey()).orElse(null);
                 persistAlertIfNew("UNUSUAL_MANAGER_REFUND_SPIKE", "MEDIUM",
                         mgr != null ? mgr.getCinemaId() : null, e.getKey(), null, null, null, null,
-                        "Tần suất duyệt hoàn tiền tăng cao bất thường trong 24h",
+                        "Unusually high refund approval frequency within 24 hours",
                         "Manager " + (mgr != null ? mgr.getFullName() : "#" + e.getKey())
                                 + " processed " + e.getValue() + " approved refunds in the last 24h (signal only).",
                         Map.of("managerUserId", e.getKey(), "approvedLast24h", e.getValue()),
@@ -228,7 +228,7 @@ public class OperationalAnomalyService {
                         rr != null && rr.getCinema() != null ? rr.getCinema().getCinemaId() : null,
                         rr != null && rr.getReviewedBy() != null ? rr.getReviewedBy().getUserId() : null,
                         e.getKey(), null, null, null,
-                        "Thay đổi tài khoản nhận hoàn tiền nhiều lần",
+                        "Frequent recipient refund bank account changes",
                         "Refund #" + (rr != null ? rr.getRequestCode() : e.getKey()) + " had " + e.getValue() + " beneficiary updates.",
                         Map.of("refundRequestId", e.getKey(), "updates", e.getValue()),
                         "BANK_CHGS:" + e.getKey() + ":" + e.getValue(), created);
@@ -256,7 +256,7 @@ public class OperationalAnomalyService {
                 null,
                 null,
                 null,
-                "Phát hiện truy cập / thao tác vượt thẩm quyền (" + (errorCode != null ? errorCode : "FORBIDDEN") + ")",
+                "Unauthorized access / out-of-scope action detected (" + (errorCode != null ? errorCode : "FORBIDDEN") + ")",
                 detail != null ? detail : ("Actor " + actor.getEmail() + " attempted unauthorized operation."),
                 Map.of("actorUserId", actor.getUserId(), "actorRole", String.valueOf(actor.getRole()),
                         "errorCode", String.valueOf(errorCode), "cinemaId", String.valueOf(cinemaId)),
@@ -292,19 +292,19 @@ public class OperationalAnomalyService {
         User admin = userRepository.findById(adminUserId)
                 .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Admin not found."));
         if (!"ADMIN".equalsIgnoreCase(admin.getRole())) {
-            throw new BusinessException(HttpStatus.FORBIDDEN, "ADMIN_ONLY", "Chỉ Quản trị viên mới được xử lý cảnh báo.");
+            throw new BusinessException(HttpStatus.FORBIDDEN, "ADMIN_ONLY", "Only administrators can handle anomaly alerts.");
         }
         OperationalAnomalyAlert alert = alertRepository.findById(alertId)
-                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "ALERT_NOT_FOUND", "Không tìm thấy cảnh báo."));
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "ALERT_NOT_FOUND", "Anomaly alert not found."));
         String targetStatus = trimUpperOrNull(newStatus);
         if (targetStatus == null || !Set.of("INVESTIGATING", "RESOLVED", "DISMISSED").contains(targetStatus)) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_ALERT_STATUS",
-                    "Trạng thái cảnh báo hợp lệ: INVESTIGATING, RESOLVED, DISMISSED.");
+                    "Valid alert statuses: INVESTIGATING, RESOLVED, DISMISSED.");
         }
         String note = resolutionNote == null ? "" : resolutionNote.trim();
         if (note.length() < 5) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "RESOLUTION_NOTE_REQUIRED",
-                    "Vui lòng nhập kết luận kiểm tra / lý do đóng cảnh báo (tối thiểu 5 ký tự).");
+                    "Please enter an investigation conclusion / closing reason (at least 5 characters).");
         }
         String prevStatus = alert.getStatus();
         alert.setStatus(targetStatus);

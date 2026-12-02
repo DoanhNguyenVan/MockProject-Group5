@@ -22,7 +22,7 @@
               Branch Vouchers
               <span th:if="${cinema != null}" class="badge bg-primary fs-6 px-3 py-2 align-middle"
                     style="border-radius: 999px; font-weight: 600;"
-                    th:text="${cinema.cinemaName}">BOX Cinema Hà Nội</span>
+                    th:text="${cinema.cinemaName}">BOX Cinema Hanoi</span>
             </h1>
             <p class="mt-2 text-secondary mb-0">Create and manage promotional discount codes exclusive to your cinema branch.</p>
           </div>
@@ -115,17 +115,17 @@
                     <div th:if="${v.discountType == 'PERCENT' and v.discountValue != null}" class="fw-bold text-info">
                       <span th:text="${#numbers.formatDecimal(v.discountValue, 0, 0)} + '% OFF'">20% OFF</span>
                       <div class="text-secondary small fw-normal" th:if="${v.maxDiscount != null}"
-                           th:text="'Max: ' + ${#numbers.formatDecimal(v.maxDiscount, 0, 'COMMA', 0, 'POINT')} + ' đ'">Max: 50,000 đ</div>
+                           th:text="'Max: ' + ${#numbers.formatDecimal(v.maxDiscount, 0, 'COMMA', 0, 'POINT')} + ' VND'">Max: 50,000 VND</div>
                     </div>
                     <div th:if="${v.discountType == 'FIXED' and v.discountValue != null}" class="fw-bold text-warning">
-                      <span th:text="${#numbers.formatDecimal(v.discountValue, 0, 'COMMA', 0, 'POINT')} + ' đ OFF'">30,000 đ OFF</span>
+                      <span th:text="${#numbers.formatDecimal(v.discountValue, 0, 'COMMA', 0, 'POINT')} + ' VND OFF'">30,000 VND OFF</span>
                     </div>
                   </td>
 
                   <!-- Min Order -->
                   <td>
                     <span th:if="${v.minOrderAmount != null and v.minOrderAmount.compareTo(T(java.math.BigDecimal).ZERO) > 0}"
-                          th:text="${#numbers.formatDecimal(v.minOrderAmount, 0, 'COMMA', 0, 'POINT')} + ' đ'">100,000 đ</span>
+                          th:text="${#numbers.formatDecimal(v.minOrderAmount, 0, 'COMMA', 0, 'POINT')} + ' VND'">100,000 VND</span>
                     <span th:unless="${v.minOrderAmount != null and v.minOrderAmount.compareTo(T(java.math.BigDecimal).ZERO) > 0}"
                           class="text-secondary">No minimum</span>
                   </td>

@@ -349,7 +349,7 @@ class MassIncidentShowtimeCancellationIntegrationTest {
         List<EmailOutbox> outboxRows = emailOutboxRepository.findByIncidentIdOrderByCreatedAtDescIdDesc(incId);
         assertEquals(2, outboxRows.size());
         for (EmailOutbox em : outboxRows) {
-            assertEquals("[BOX CINEMA] THÔNG BÁO HỦY SUẤT CHIẾU – HƯỚNG DẪN HOÀN TIỀN VÉ VÀ ĐỒ ĂN", em.getSubject());
+            assertEquals("[BOX CINEMA] SHOWTIME CANCELLATION NOTICE – TICKET & CONCESSIONS REFUND GUIDE", em.getSubject());
             assertFalse(em.getBodyHtml().contains("Bong den may chieu bi hong"));
             if (em.getRecipientEmail().equals(cust1.getEmail())) {
                 assertTrue(em.getBodyHtml().contains(paid1.getBookingCode()));

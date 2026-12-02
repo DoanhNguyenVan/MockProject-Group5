@@ -450,7 +450,7 @@ public class PayOsPayoutService {
                 auditLogRepository.save(audit);
             }
             throw new BusinessException(HttpStatus.CONFLICT, "INSUFFICIENT_PAYOUT_BALANCE",
-                    "Số dư ví chi hộ PayOS không đủ để thực hiện chi trả ("
+                    "Insufficient PayOS payout wallet balance to process disbursement ("
                             + available.longValue() + " VND < " + info.amountVnd() + " VND).");
         }
     }

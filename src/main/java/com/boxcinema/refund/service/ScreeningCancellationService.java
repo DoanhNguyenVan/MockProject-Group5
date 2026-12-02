@@ -211,11 +211,11 @@ public class ScreeningCancellationService {
     public ScreeningCancellationImpactPreviewDto previewScreeningCancellationImpact(
             Long cinemaId, List<Long> showtimeIds, Long actorUserId) {
         if (cinemaId == null) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "CINEMA_REQUIRED", "Vui lòng chọn rạp.");
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "CINEMA_REQUIRED", "Please select a cinema.");
         }
         cinemaRefundAuthorityService.validateOperationalAuthorityReadOnly(actorUserId, cinemaId, "PREVIEW_SHOWTIME_CANCELLATION");
         Cinema cinema = cinemaRepository.findById(cinemaId)
-                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "CINEMA_NOT_FOUND", "Không tìm thấy rạp."));
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "CINEMA_NOT_FOUND", "Cinema not found."));
         List<Showtime> selectedShowtimes = validateAndLoadShowtimesForCinema(cinemaId, showtimeIds);
 
         List<Long> stIds = selectedShowtimes.stream().map(Showtime::getShowtimeId).toList();
@@ -312,32 +312,32 @@ public class ScreeningCancellationService {
     public IncidentMonitoringDashboardDto createAndConfirmCancellationIncident(
             CreateScreeningCancellationRequestDto req, Long actorUserId) {
         if (req == null || req.getCinemaId() == null) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "CINEMA_REQUIRED", "Vui lòng chọn rạp xảy ra sự cố.");
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "CINEMA_REQUIRED", "Please select the cinema where the incident occurred.");
         }
         User actor = cinemaRefundAuthorityService.requireOperationalAuthority(
                 actorUserId, req.getCinemaId(), "CREATE_CONFIRM_SHOWTIME_CANCELLATION", null).actor();
         String role = upper(actor.getRole());
         if ("STAFF".equals(role)) {
             throw new BusinessException(HttpStatus.FORBIDDEN, "STAFF_CANNOT_CONFIRM_OFFICIAL_INCIDENT",
-                    "Nhân viên không có quyền xác nhận sự cố hủy suất chiếu chính thức.");
+                    "Staff members do not have permission to confirm an official showtime cancellation incident.");
         }
 
         String incidentType = upper(req.getIncidentType());
         if (incidentType.isBlank()) incidentType = "SHOWTIME_CANCELLED";
         if (!ALLOWED_INCIDENT_TYPES.contains(incidentType)) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_INCIDENT_TYPE",
-                    "Loại sự cố không hợp lệ. Chỉ chấp nhận SHOWTIME_CANCELLED hoặc UNABLE_TO_SCREEN.");
+                    "Invalid incident type. Only SHOWTIME_CANCELLED or UNABLE_TO_SCREEN are accepted.");
         }
 
         Cinema cinema = cinemaRepository.findById(req.getCinemaId())
-                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "CINEMA_NOT_FOUND", "Không tìm thấy rạp."));
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "CINEMA_NOT_FOUND", "Cinema not found."));
         List<Showtime> selectedShowtimes = validateAndLoadShowtimesForCinema(cinema.getCinemaId(), req.getShowtimeIds());
         LocalDateTime now = LocalDateTime.now();
 
         String explanation = req.getCustomerFacingExplanation() != null ? req.getCustomerFacingExplanation().trim() : "";
         String title = (req.getTitle() != null && !req.getTitle().isBlank())
                 ? req.getTitle().trim()
-                : ("Hủy suất chiếu tại " + cinema.getCinemaName());
+                : ("Showtime Cancellation at " + cinema.getCinemaName());
         String description = (req.getDescription() != null && !req.getDescription().isBlank())
                 ? req.getDescription().trim()
                 : (!explanation.isBlank() ? explanation : title);
@@ -360,7 +360,7 @@ public class ScreeningCancellationService {
         incident.setConfirmedByUserId(actor.getUserId());
         incident.setCustomerFacingExplanation(!explanation.isBlank() ? explanation : description);
         incident.setResponsibleDepartment(req.getResponsibleDepartment() != null && !req.getResponsibleDepartment().isBlank()
-                ? req.getResponsibleDepartment().trim() : "Rạp / Kỹ thuật vận hành");
+                ? req.getResponsibleDepartment().trim() : "Cinema / Technical Operations");
         incident.setCauseClassification(req.getCauseClassification() != null && !req.getCauseClassification().isBlank()
                 ? upper(req.getCauseClassification()) : "EQUIPMENT_FAILURE");
         incident.setReportedByStaff(actor);
@@ -455,7 +455,7 @@ public class ScreeningCancellationService {
             generateBulkRefundCasesForIncidentInternal(incident, affectedLinks, actor);
         }
 
-        // Dispatch individualized Vietnamese notifications + EmailOutbox (email errors NEVER abort confirmation)
+        // Dispatch individualized notifications + EmailOutbox (email errors NEVER abort confirmation)
         for (IncidentAffectedBooking iab : affectedLinks) {
             Booking b = iab.getBooking();
             BookingImpactCalc calc = evaluateBookingImpact(b);
@@ -517,7 +517,7 @@ public class ScreeningCancellationService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Map<String, Object> generateBulkRefundCasesForIncident(Long incidentId, Long actorUserId) {
         IncidentReport incident = incidentRepository.findByIdForUpdate(incidentId)
-                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "INCIDENT_NOT_FOUND", "Không tìm thấy sự cố."));
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "INCIDENT_NOT_FOUND", "Incident not found."));
         Long cinemaId = incident.getCinema() != null ? incident.getCinema().getCinemaId() : null;
         User actor = cinemaRefundAuthorityService.requireOperationalAuthority(
                 actorUserId, cinemaId, "GENERATE_BULK_REFUND_CASES", null).actor();
@@ -586,7 +586,7 @@ public class ScreeningCancellationService {
             rr.setSubmittedOrderCode(lockedBooking.getBookingCode());
             rr.setIncidentReport(incident);
             rr.setReasonCategory("SHOWTIME_CANCELLED");
-            rr.setDescription("Tự động khởi tạo từ sự cố hủy suất chiếu " + incident.getIncidentCode()
+            rr.setDescription("Auto-generated from showtime cancellation incident " + incident.getIncidentCode()
                     + ": " + safe(incident.getCustomerFacingExplanation(), incident.getDescription()));
 
             // Pre-fill default saved bank account if available; otherwise leave blank for Customer confirmation
@@ -601,7 +601,7 @@ public class ScreeningCancellationService {
                 rr.setSavedBankAccountId(defaultBank.getId());
                 rr.setBankNote("Auto-populated from Customer default bank account");
             } else {
-                rr.setBankNote("Chờ khách hàng xác nhận tài khoản ngân hàng nhận tiền");
+                rr.setBankNote("Awaiting customer confirmation of payout bank account");
             }
 
             BigDecimal requestedCash = calc.totalCashVnd().setScale(2, RoundingMode.HALF_UP);
@@ -675,8 +675,8 @@ public class ScreeningCancellationService {
             hist.setActorRole(actor.getRole());
             hist.setAction("AUTO_GENERATED_FROM_SHOWTIME_INCIDENT");
             hist.setNewStatus("PENDING_REVIEW");
-            hist.setNote("Tự động khởi tạo từ sự cố hủy suất chiếu " + incident.getIncidentCode()
-                    + (defaultBank != null ? " (TK mặc định " + defaultBank.getAccountNumberMasked() + ")" : " (Chờ KH xác nhận STK)"));
+            hist.setNote("Auto-generated from showtime cancellation incident " + incident.getIncidentCode()
+                    + (defaultBank != null ? " (Default account " + defaultBank.getAccountNumberMasked() + ")" : " (Awaiting customer bank account confirmation)"));
             historyRepository.save(hist);
 
             if (ledgerService != null) {
@@ -798,7 +798,7 @@ public class ScreeningCancellationService {
             if (rr == null) {
                 itemOut.setRequestCode("#" + id);
                 itemOut.setOutcomeStatus("INVALID");
-                itemOut.setMessage("Không tìm thấy hồ sơ hoàn tiền.");
+                itemOut.setMessage("Refund request not found.");
                 invalidCount++;
                 resp.getItems().add(itemOut);
                 continue;
@@ -829,7 +829,7 @@ public class ScreeningCancellationService {
             if (warnings.isEmpty()) {
                 validCount++;
                 itemOut.setOutcomeStatus("VALID");
-                itemOut.setMessage("Đủ điều kiện phê duyệt hàng loạt.");
+                itemOut.setMessage("Eligible for bulk approval.");
             } else {
                 invalidCount++;
                 itemOut.setOutcomeStatus("INVALID");
@@ -851,9 +851,9 @@ public class ScreeningCancellationService {
         User actor = cinemaRefundAuthorityService.requireActiveActor(actorUserId);
         List<Long> ordered = deduplicateIds(refundIds);
         if (ordered.isEmpty()) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "BULK_IDS_REQUIRED", "Vui lòng chọn ít nhất 1 hồ sơ hoàn tiền.");
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "BULK_IDS_REQUIRED", "Please select at least 1 refund request.");
         }
-        String effectiveNote = (note != null && !note.isBlank()) ? note.trim() : "Phê duyệt hàng loạt theo sự cố hủy suất chiếu";
+        String effectiveNote = (note != null && !note.isBlank()) ? note.trim() : "Bulk approved due to showtime cancellation incident";
 
         BulkActionResponseDto resp = new BulkActionResponseDto();
         resp.setRequestedCount(ordered.size());
@@ -869,7 +869,7 @@ public class ScreeningCancellationService {
                 if (rr == null) {
                     itemRes.setRequestCode("#" + id);
                     itemRes.setOutcomeStatus("SKIPPED");
-                    itemRes.setMessage("Không tìm thấy hồ sơ hoàn tiền.");
+                    itemRes.setMessage("Refund request not found.");
                     return itemRes;
                 }
                 itemRes.setRequestCode(rr.getRequestCode());
@@ -892,7 +892,7 @@ public class ScreeningCancellationService {
                 String st = upper(rr.getRequestStatus());
                 if (COMPLETED_REFUND_STATUSES.contains(st) || "AWAITING_PAYOUT_APPROVAL".equals(st) || "PAYOUT_SUCCEEDED".equals(st)) {
                     itemRes.setOutcomeStatus("SKIPPED_ALREADY_APPROVED");
-                    itemRes.setMessage("Hồ sơ đã được duyệt hoặc hoàn tiền trước đó (" + st + ").");
+                    itemRes.setMessage("Refund request has already been approved or refunded (" + st + ").");
                     itemRes.setCurrentRequestStatus(rr.getRequestStatus());
                     itemRes.setCurrentPayoutStatus(rr.getPayoutStatus());
                     return itemRes;
@@ -901,7 +901,7 @@ public class ScreeningCancellationService {
                 List<RefundRequestItem> items = refundRequestItemRepository.findByRefundRequest_IdOrderByIdAsc(rr.getId());
                 if (items.isEmpty()) {
                     itemRes.setOutcomeStatus("SKIPPED_NO_ITEMS");
-                    itemRes.setMessage("Hồ sơ không có hạng mục hoàn tiền hợp lệ.");
+                    itemRes.setMessage("Refund request has no eligible refund items.");
                     itemRes.setCurrentRequestStatus(rr.getRequestStatus());
                     itemRes.setCurrentPayoutStatus(rr.getPayoutStatus());
                     return itemRes;
@@ -912,7 +912,7 @@ public class ScreeningCancellationService {
                 reviewDto.setNote(effectiveNote);
                 reviewDto.setInternalNote("Bulk Approval executed by " + safe(actor.getFullName(), actor.getEmail()));
                 reviewDto.setDeadlineExceptionApproved(Boolean.TRUE);
-                reviewDto.setDeadlineExceptionReason("Sự cố hủy suất chiếu đã được xác nhận");
+                reviewDto.setDeadlineExceptionReason("Confirmed showtime cancellation incident");
                 for (RefundRequestItem it : items) {
                     RefundReviewRequestDto.ItemDecisionDto dec = new RefundReviewRequestDto.ItemDecisionDto();
                     dec.setItemId(it.getId());
@@ -925,7 +925,7 @@ public class ScreeningCancellationService {
                 try {
                     RefundRequestDetailDto approved = refundService.reviewRefundRequest(rr.getId(), reviewDto, actorUserId);
                     itemRes.setOutcomeStatus("APPROVED");
-                    itemRes.setMessage("Phê duyệt nghiệp vụ thành công.");
+                    itemRes.setMessage("Business approval succeeded.");
                     itemRes.setCurrentRequestStatus(approved.getRequestStatus());
                     itemRes.setCurrentPayoutStatus(approved.getPayoutStatus());
                     itemRes.setEligibleCashVnd(approved.getApprovedCashTotal());
@@ -968,7 +968,7 @@ public class ScreeningCancellationService {
     @Transactional
     public Map<String, Object> retryFailedIncidentEmails(Long incidentId, Long actorUserId) {
         IncidentReport incident = incidentRepository.findById(incidentId)
-                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "INCIDENT_NOT_FOUND", "Không tìm thấy sự cố."));
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "INCIDENT_NOT_FOUND", "Incident not found."));
         Long cinemaId = incident.getCinema() != null ? incident.getCinema().getCinemaId() : null;
         User actor = cinemaRefundAuthorityService.requireOperationalAuthority(
                 actorUserId, cinemaId, "RETRY_FAILED_INCIDENT_EMAILS", null).actor();
@@ -1029,7 +1029,7 @@ public class ScreeningCancellationService {
     @Transactional
     public IncidentMonitoringDashboardDto getIncidentMonitoringDashboard(Long incidentId, Long actorUserId) {
         IncidentReport ir = incidentRepository.findById(incidentId)
-                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "INCIDENT_NOT_FOUND", "Không tìm thấy sự cố."));
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "INCIDENT_NOT_FOUND", "Incident not found."));
         Long cinemaId = ir.getCinema() != null ? ir.getCinema().getCinemaId() : null;
         cinemaRefundAuthorityService.requireManagerOrAdminReadAccess(actorUserId, cinemaId);
 
@@ -1264,18 +1264,18 @@ public class ScreeningCancellationService {
         List<Long> cleanIds = deduplicateIds(showtimeIds);
         if (cleanIds.isEmpty()) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "SHOWTIMES_REQUIRED",
-                    "Vui lòng chọn ít nhất một suất chiếu bị ảnh hưởng.");
+                    "Please select at least one affected showtime.");
         }
         List<Showtime> loaded = new ArrayList<>();
         for (Long stId : cleanIds) {
             Showtime st = showtimeRepository.findById(stId)
                     .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "SHOWTIME_NOT_FOUND",
-                            "Không tìm thấy suất chiếu ID: " + stId));
+                            "Showtime not found with ID: " + stId));
             Long stCinemaId = (st.getRoom() != null && st.getRoom().getCinema() != null)
                     ? st.getRoom().getCinema().getCinemaId() : null;
             if (!cinemaId.equals(stCinemaId)) {
                 throw new BusinessException(HttpStatus.FORBIDDEN, "SHOWTIME_CINEMA_MISMATCH",
-                        "Suất chiếu #" + stId + " không thuộc rạp được chọn.");
+                        "Showtime #" + stId + " does not belong to the selected cinema.");
             }
             loaded.add(st);
         }
@@ -1462,7 +1462,7 @@ public class ScreeningCancellationService {
                 ? List.of(ffOpt.get()) : List.of();
         String exclNote = excludedDelivered.isEmpty()
                 ? null
-                : "Loại trừ tự động " + excludedDelivered.size() + " món F&B đã giao cho khách hàng (Case C).";
+                : "Automatically excluded " + excludedDelivered.size() + " delivered F&B item(s) (Case C).";
 
         return new FnbEvaluationResult(
                 caseLabel, ffStatus, candidateItems, eligibleEntities, excludedDelivered, cancelList,
@@ -1477,15 +1477,15 @@ public class ScreeningCancellationService {
         List<String> warnings = new ArrayList<>();
         String st = upper(rr.getRequestStatus());
         if (!Set.of("PENDING_REVIEW", "UNDER_VERIFICATION", "VERIFIED").contains(st)) {
-            warnings.add("Trạng thái hồ sơ (" + st + ") không thể duyệt hàng loạt.");
+            warnings.add("Refund request status (" + st + ") is not eligible for bulk approval.");
         }
         if (items.isEmpty()) {
-            warnings.add("Không có hạng mục hoàn tiền.");
+            warnings.add("No refund items found.");
         }
         boolean needsCash = cashVnd != null && cashVnd.compareTo(BigDecimal.ZERO) > 0;
         boolean needsVoucher = voucherVnd != null && voucherVnd.compareTo(BigDecimal.ZERO) > 0;
         if (!needsCash && !needsVoucher) {
-            warnings.add("Tổng giá trị hoàn (tiền & voucher) bằng 0.");
+            warnings.add("Total refund value (cash & voucher) is 0.");
         }
         if (needsCash && payoutEligibilityService != null) {
             PayoutEligibilityService.EvaluationResult eval =
@@ -1522,7 +1522,7 @@ public class ScreeningCancellationService {
         } else {
             row.setBookingCode(rr.getSubmittedOrderCode());
         }
-        row.setCustomerName(safe(rr.getCustomerName(), b != null ? resolveCustomerName(b) : "Khách hàng"));
+        row.setCustomerName(safe(rr.getCustomerName(), b != null ? resolveCustomerName(b) : "Customer"));
         row.setPurchaseEmail(rr.getPurchaseEmail());
         if (rr.getCinema() != null) {
             row.setCinemaId(rr.getCinema().getCinemaId());
@@ -1718,7 +1718,7 @@ public class ScreeningCancellationService {
     private static String resolveCustomerName(Booking b) {
         if (b.getGuestName() != null && !b.getGuestName().isBlank()) return b.getGuestName().trim();
         if (b.getUser() != null && b.getUser().getFullName() != null && !b.getUser().getFullName().isBlank()) return b.getUser().getFullName().trim();
-        return "Khách hàng";
+        return "Customer";
     }
 
     private static String resolveCustomerEmail(Booking b) {

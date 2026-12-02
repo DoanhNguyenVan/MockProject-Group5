@@ -77,7 +77,7 @@
                         th:value="${c.cinemaId}"
                         th:text="${c.cinemaName} + (${c.city != null and !#strings.isEmpty(c.city) ? ' (' + c.city + ')' : ''})"
                         th:selected="${selectedCinemaScope == #strings.toString(c.cinemaId)}">
-                  BOX Cinema Hà Nội
+                  BOX Cinema Hanoi
                 </option>
               </select>
             </div>
@@ -192,7 +192,7 @@
                       <span class="badge bg-primary bg-opacity-25 text-primary border border-primary border-opacity-50"
                             style="font-size: 11px; padding: 4px 8px;"
                             th:text="${v.cinema.cinemaName}">
-                        BOX Cinema Hà Nội
+                        BOX Cinema Hanoi
                       </span>
                     </div>
                     <div class="small mt-1" style="color: var(--box-text-muted); font-size: 11px;">
@@ -207,10 +207,10 @@
                     <div th:if="${v.discountType == 'PERCENT' and v.discountValue != null}" class="fw-bold text-info">
                       <span th:text="${#numbers.formatDecimal(v.discountValue, 0, 0)} + '% OFF'">20% OFF</span>
                       <div class="small fw-normal" style="color: var(--box-text-muted);" th:if="${v.maxDiscount != null}"
-                           th:text="'Max: ' + ${#numbers.formatDecimal(v.maxDiscount, 0, 'COMMA', 0, 'POINT')} + ' đ'">Max: 50,000 đ</div>
+                           th:text="'Max: ' + ${#numbers.formatDecimal(v.maxDiscount, 0, 'COMMA', 0, 'POINT')} + ' VND'">Max: 50,000 VND</div>
                     </div>
                     <div th:if="${v.discountType == 'FIXED' and v.discountValue != null}" class="fw-bold text-warning">
-                      <span th:text="${#numbers.formatDecimal(v.discountValue, 0, 'COMMA', 0, 'POINT')} + ' đ OFF'">30,000 đ OFF</span>
+                      <span th:text="${#numbers.formatDecimal(v.discountValue, 0, 'COMMA', 0, 'POINT')} + ' VND OFF'">30,000 VND OFF</span>
                     </div>
                   </td>
 
@@ -218,7 +218,7 @@
                   <td>
                     <span th:if="${v.minOrderAmount != null and v.minOrderAmount.compareTo(T(java.math.BigDecimal).ZERO) > 0}"
                           style="color: var(--box-text-primary);"
-                          th:text="${#numbers.formatDecimal(v.minOrderAmount, 0, 'COMMA', 0, 'POINT')} + ' đ'">100,000 đ</span>
+                          th:text="${#numbers.formatDecimal(v.minOrderAmount, 0, 'COMMA', 0, 'POINT')} + ' VND'">100,000 VND</span>
                     <span th:unless="${v.minOrderAmount != null and v.minOrderAmount.compareTo(T(java.math.BigDecimal).ZERO) > 0}"
                           style="color: var(--box-text-muted);">No minimum</span>
                   </td>
@@ -342,7 +342,7 @@
             <option th:each="c : ${cinemas}"
                     th:value="${c.cinemaId}"
                     th:text="${c.cinemaName} + (${c.city != null and !#strings.isEmpty(c.city) ? ' (' + c.city + ')' : ''})">
-              BOX Cinema Hà Nội
+              BOX Cinema Hanoi
             </option>
           </select>
         </div>

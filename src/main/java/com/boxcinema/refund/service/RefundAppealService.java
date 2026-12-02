@@ -156,8 +156,8 @@ public class RefundAppealService {
         LocalDateTime appealDeadline = resolveAppealDeadline(req);
         if (appealDeadline != null && now.isAfter(appealDeadline)) {
             throw new BusinessException(HttpStatus.CONFLICT, "APPEAL_DEADLINE_EXPIRED",
-                    "Thời hạn gửi khiếu nại cho yêu cầu hoàn tiền #" + req.getRequestCode()
-                            + " đã kết thúc vào " + appealDeadline + " (giờ Việt Nam).");
+                    "The appeal deadline for refund request #" + req.getRequestCode()
+                            + " expired on " + appealDeadline + " (Vietnam time).");
         }
 
         if (appealRepository.findByActiveAppealLock(req.getId()).isPresent()) {
@@ -510,12 +510,12 @@ public class RefundAppealService {
     @Transactional(readOnly = true)
     public RefundAppealResponseDto getCustomerOwnAppealByCode(String appealCode, Long customerUserId) {
         if (customerUserId == null) {
-            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Vui lòng đăng nhập.");
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Please sign in to continue.");
         }
         String cleanCode = appealCode == null ? "" : appealCode.trim();
         RefundAppeal appeal = appealRepository.findByAppealCode(cleanCode)
                 .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "APPEAL_NOT_FOUND",
-                        "Không tìm thấy khiếu nại: " + cleanCode));
+                        "Appeal not found: " + cleanCode));
         verifyCustomerOwnership(appeal.getRefundRequest(), customerUserId, null);
         return toResponseDto(appeal, false);
     }

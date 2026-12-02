@@ -534,7 +534,7 @@ public class IncidentService {
             throw new BusinessException(HttpStatus.FORBIDDEN, "CONFLICT_OF_INTEREST_FORBIDDEN",
                     "Manager cannot investigate an incident involving their own conduct.");
         }
-        String cleanPrompt = (prompt != null && !prompt.isBlank()) ? prompt.trim() : "Vui lòng cung cấp giải trình và minh chứng chi tiết.";
+        String cleanPrompt = (prompt != null && !prompt.isBlank()) ? prompt.trim() : "Please provide a detailed explanation and supporting evidence.";
         ir.setStatus("WAITING_FOR_INFORMATION");
         ir.setStaffExplanationRequestedAt(LocalDateTime.now());
         ir.setUpdatedBy(manager.getUserId());
@@ -555,7 +555,7 @@ public class IncidentService {
                 .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "INCIDENT_NOT_FOUND", "Incident not found."));
         enforceBranchIfNotAdmin(staff, ir);
         if (explanation == null || explanation.isBlank()) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "EXPLANATION_REQUIRED", "Nội dung giải trình không được để trống.");
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "EXPLANATION_REQUIRED", "Explanation content cannot be blank.");
         }
         String cleanUrl = evidenceStorageService.sanitizeEvidenceUrl(evidenceUrl);
         ir.setStaffExplanation(explanation.trim());

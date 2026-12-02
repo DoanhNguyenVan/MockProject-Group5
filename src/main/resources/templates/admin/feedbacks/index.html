@@ -135,7 +135,7 @@
                   <!-- Ticket & Date -->
                   <td>
                     <span class="badge" style="background: rgba(255, 255, 255, 0.08); font-family: monospace; font-size: 11px; padding: 3px 6px; border: 1px solid rgba(255, 255, 255, 0.12);" th:text="${fb.ticketCode}">#BOX-REQ-1</span>
-                    <div th:if="${fb.cinemaName != null}" class="badge bg-secondary bg-opacity-25 text-light mt-1 d-block" style="font-size: 10px; text-align: left;" th:text="${fb.cinemaName}">BOX Cinema Hà Nội</div>
+                    <div th:if="${fb.cinemaName != null}" class="badge bg-secondary bg-opacity-25 text-light mt-1 d-block" style="font-size: 10px; text-align: left;" th:text="${fb.cinemaName}">BOX Cinema Hanoi</div>
                     <div th:unless="${fb.cinemaName != null}" class="badge bg-dark text-secondary mt-1 d-block" style="font-size: 10px; text-align: left;">General / All</div>
                     <div class="text-secondary small mt-1" th:text="${#temporals.format(fb.createdAt, 'yyyy-MM-dd HH:mm')}">2026-11-24 10:00</div>
                   </td>

@@ -82,6 +82,125 @@
     html[data-theme="light"] .contact-channel:hover {
       color: var(--box-accent) !important;
     }
+
+    /* Unified 3-Tab Segmented Control */
+    .contact-tabs-track {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+      padding: 5px;
+      border-radius: 12px;
+      background: #111319;
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      list-style: none;
+    }
+    .contact-tabs-track .nav-item {
+      display: flex;
+      min-width: 0;
+    }
+    .contact-tab-btn {
+      width: 100%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 42px;
+      padding: 0.55rem 0.85rem;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: #cbd5e1;
+      font-size: 0.85rem;
+      font-weight: 600;
+      line-height: 1.25;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .contact-tab-btn svg {
+      flex-shrink: 0;
+      opacity: 0.85;
+      transition: opacity 0.2s ease;
+    }
+    .contact-tab-btn:hover:not(.active) {
+      background: rgba(255, 255, 255, 0.06);
+      color: #f8fafc;
+    }
+    .contact-tab-btn:focus-visible {
+      outline: 2px solid var(--box-accent);
+      outline-offset: 2px;
+    }
+    .contact-tab-btn.active {
+      background: var(--box-accent);
+      color: #ffffff;
+      border-color: rgba(255, 255, 255, 0.14);
+      box-shadow: 0 4px 16px rgb(var(--box-accent-rgb) / 36%);
+    }
+    .contact-tab-btn.active svg {
+      opacity: 1;
+    }
+    .icon-circle-red {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .icon-circle-red svg {
+      display: block;
+    }
+    #btnLookupOrder,
+    #refundStatusLookupForm button[type="submit"] {
+      min-height: 44px;
+    }
+    html[data-theme="light"] .contact-tabs-track {
+      background: #f1f5f9;
+      border-color: rgba(15, 23, 42, 0.10);
+    }
+    html[data-theme="light"] .contact-tab-btn {
+      color: #334155;
+    }
+    html[data-theme="light"] .contact-tab-btn:hover:not(.active) {
+      background: rgba(15, 23, 42, 0.05);
+      color: #0f172a;
+    }
+    html[data-theme="light"] .contact-tab-btn.active {
+      background: var(--box-accent);
+      color: #ffffff;
+      border-color: transparent;
+      box-shadow: 0 4px 14px rgb(var(--box-accent-rgb) / 26%);
+    }
+    @media (max-width: 640px) {
+      .contact-tabs-track {
+        display: flex;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .contact-tabs-track::-webkit-scrollbar {
+        display: none;
+      }
+      .contact-tabs-track .nav-item {
+        flex: 0 0 auto;
+      }
+    }
+    @media (min-width: 992px) {
+      .contact-left-sticky {
+        position: sticky;
+        top: 84px;
+        max-height: calc(100vh - 96px);
+        overflow-y: auto;
+        scrollbar-width: thin;
+        scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
+      }
+      .contact-left-sticky::-webkit-scrollbar {
+        width: 5px;
+      }
+      .contact-left-sticky::-webkit-scrollbar-thumb {
+        background: rgba(148, 163, 184, 0.28);
+        border-radius: 999px;
+      }
+      .contact-left-sticky .map-container {
+        height: 220px;
+      }
+    }
   </style>
 </head>
 <body>
@@ -102,14 +221,16 @@
     <!-- Contact Channels + Form -->
     <section class="py-5" aria-label="Contact Details and Inquiry Form">
       <div class="container">
-        <div class="row g-4">
+        <div class="row g-4 align-items-start">
           <!-- Left: Cinema Info & Embedded Map -->
-          <div class="col-lg-5 d-flex flex-column gap-4">
+          <div class="col-lg-5 d-flex flex-column gap-3 contact-left-sticky">
             <div class="box-surface-card">
               <h2 class="h4 fw-bold text-white mb-3">Direct Support Channels</h2>
 
               <div class="d-flex align-items-start gap-3 mb-3 pb-3 border-bottom border-secondary border-opacity-25">
-                <span class="icon-circle-red">&#9742;</span>
+                <span class="icon-circle-red" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                </span>
                 <div>
                   <div class="small text-secondary">National Hotline (08:00 AM - 01:00 AM)</div>
                   <div class="h5 fw-bold text-white mb-0"><a class="contact-channel" href="tel:19006868">1900 6868</a></div>
@@ -118,7 +239,9 @@
               </div>
 
               <div class="d-flex align-items-start gap-3 mb-3 pb-3 border-bottom border-secondary border-opacity-25">
-                <span class="icon-circle-red">&#9993;</span>
+                <span class="icon-circle-red" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+                </span>
                 <div>
                   <div class="small text-secondary">Email Support &amp; Corporate Events</div>
                   <div class="fw-bold text-white"><a class="contact-channel" href="mailto:support@boxcinema.vn">support@boxcinema.vn</a></div>
@@ -127,7 +250,9 @@
               </div>
 
               <div class="d-flex align-items-start gap-3">
-                <span class="icon-circle-red">&#9906;</span>
+                <span class="icon-circle-red" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+                </span>
                 <div>
                   <div class="small text-secondary">Flagship Headquarters</div>
                   <div class="fw-bold text-white">BOX Cinema Flagship Complex</div>
@@ -166,21 +291,29 @@
           <!-- Right: Tabbed Inquiry, Refund Request & Status Lookup -->
           <div class="col-lg-7">
             <div class="box-surface-card p-4 p-lg-5" id="refundSupportRoot">
-              <ul class="nav nav-pills mb-4 gap-2" id="contactSupportTabs" role="tablist">
+              <ul class="nav contact-tabs-track mb-4" id="contactSupportTabs" role="tablist">
                 <li class="nav-item" role="presentation">
-                  <button class="btn btn-sm btn-box-primary active" id="tab-inquiry-btn" data-bs-toggle="pill" data-bs-target="#tab-inquiry" type="button" role="tab">Customer Inquiry</button>
+                  <button class="contact-tab-btn active" id="tab-inquiry-btn" data-bs-toggle="pill" data-bs-target="#tab-inquiry" type="button" role="tab" aria-selected="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                    <span>Customer Inquiry</span>
+                  </button>
                 </li>
                 <li class="nav-item" role="presentation">
-                  <button class="btn btn-sm btn-outline-danger" id="tab-refund-btn" data-bs-toggle="pill" data-bs-target="#tab-refund" type="button" role="tab">Request Refund / Issue</button>
+                  <button class="contact-tab-btn" id="tab-refund-btn" data-bs-toggle="pill" data-bs-target="#tab-refund" type="button" role="tab" aria-selected="false">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                    <span>Request Refund / Issue</span>
+                  </button>
                 </li>
                 <li class="nav-item" role="presentation">
-                  <button class="btn btn-sm btn-outline-secondary" id="tab-lookup-btn" data-bs-toggle="pill" data-bs-target="#tab-lookup" type="button" role="tab">Track Refund &amp; Reply</button>
+                  <button class="contact-tab-btn" id="tab-lookup-btn" data-bs-toggle="pill" data-bs-target="#tab-lookup" type="button" role="tab" aria-selected="false">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <span>Track Refund &amp; Reply</span>
+                  </button>
                 </li>
               </ul>
 
               <div class="tab-content">
                 <div class="tab-pane fade show active" id="tab-inquiry" role="tabpanel">
-              <span class="text-glow-red small fw-bold text-uppercase">Send Us A Message</span>
               <h2 class="h3 fw-bold text-white mb-2">Customer Inquiry Form</h2>
               <p class="small text-secondary mb-4">
                 Fill out the form below and our Guest Relations team will respond within 2 business hours.
@@ -301,7 +434,6 @@
 
                 <!-- Tab 2: Public Refund Request (No login required) -->
                 <div class="tab-pane fade" id="tab-refund" role="tabpanel">
-                  <span class="text-glow-red small fw-bold text-uppercase">Order Verification &amp; Payout</span>
                   <h2 class="h3 fw-bold text-white mb-2">Request Refund / Report Issue</h2>
                   <p class="small text-secondary mb-3">
                     No sign-in required. Enter your booking code (or ticket code) and purchase email to select affected tickets, food items, or individual combo components.
@@ -417,7 +549,6 @@
 
                 <!-- Tab 3: Track Refund Request Status & Reply -->
                 <div class="tab-pane fade" id="tab-lookup" role="tabpanel">
-                  <span class="text-glow-red small fw-bold text-uppercase">Public Status &amp; Appeals Tracker</span>
                   <h2 class="h3 fw-bold text-white mb-2">Track Refund, Payout &amp; Appeal Status</h2>
                   <p class="small text-secondary mb-3">
                     Track your refund workflow status, payout &amp; fee assessment status, processing timeline, and submit or review a customer appeal if a request was rejected.

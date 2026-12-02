@@ -97,7 +97,7 @@ public class CinemaRefundAuthorityService {
         User actor = userRepository.findById(actorUserId)
                 .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Actor not found."));
         if (!"ACTIVE".equalsIgnoreCase(trimUpper(actor.getAccountStatus()))) {
-            throw new BusinessException(HttpStatus.FORBIDDEN, "ACCOUNT_INACTIVE", "Tài khoản không ở trạng thái hoạt động.");
+            throw new BusinessException(HttpStatus.FORBIDDEN, "ACCOUNT_INACTIVE", "Account is not active.");
         }
         return actor;
     }
@@ -111,16 +111,16 @@ public class CinemaRefundAuthorityService {
         if ("MANAGER".equals(role)) {
             if (actor.getCinemaId() == null) {
                 throw new BusinessException(HttpStatus.FORBIDDEN, "CROSS_CINEMA_OPERATION_FORBIDDEN",
-                        "Tài khoản Quản lý chưa được phân công rạp phụ trách.");
+                        "Manager account is not assigned to a cinema branch.");
             }
             if (cinemaId != null && !actor.getCinemaId().equals(cinemaId)) {
                 throw new BusinessException(HttpStatus.FORBIDDEN, "CROSS_CINEMA_OPERATION_FORBIDDEN",
-                        "Quản lý chỉ có quyền xem dữ liệu của rạp được phân công.");
+                        "Managers can only view data for their assigned cinema.");
             }
             return actor;
         }
         throw new BusinessException(HttpStatus.FORBIDDEN, "REFUND_OPERATION_FORBIDDEN",
-                "Chỉ Quản lý hoặc Quản trị viên mới có quyền truy cập.");
+                "Only Managers or Administrators have access.");
     }
 
     /**
@@ -247,16 +247,16 @@ public class CinemaRefundAuthorityService {
             String names = activeManagers.stream()
                     .map(u -> u.getFullName() != null && !u.getFullName().isBlank() ? u.getFullName() : u.getEmail())
                     .collect(Collectors.joining(", "));
-            return "Quản lý rạp (" + names + ")";
+            return "Cinema Manager (" + names + ")";
         }
         TakeoverInfo takeover = findActiveAdminTakeover(cinemaId, refundRequestId);
         if (takeover != null && takeover.active()) {
             String who = (takeover.adminName() != null && !takeover.adminName().isBlank())
                     ? takeover.adminName()
                     : (takeover.adminEmail() != null ? takeover.adminEmail() : "Admin");
-            return "Admin tiếp quản (" + who + ")";
+            return "Admin Takeover (" + who + ")";
         }
-        return "Chờ Admin tiếp quản (Chưa có Quản lý hoạt động)";
+        return "Awaiting Admin Takeover (No active Manager)";
     }
 
     @Transactional
@@ -267,12 +267,12 @@ public class CinemaRefundAuthorityService {
         User actor = requireActiveActor(adminUserId);
         if (!"ADMIN".equals(trimUpper(actor.getRole()))) {
             throw new BusinessException(HttpStatus.FORBIDDEN, "ADMIN_ONLY",
-                    "Chỉ Quản trị viên mới có quyền xác nhận tiếp quản vận hành hoàn tiền thay thế.");
+                    "Only Administrators can confirm replacement refund operations takeover.");
         }
         String trimmedReason = reason == null ? "" : reason.trim();
         if (trimmedReason.length() < 5) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "TAKEOVER_REASON_REQUIRED",
-                    "Vui lòng nhập lý do tiếp quản vận hành (tối thiểu 5 ký tự).");
+                    "Please enter a takeover reason (at least 5 characters).");
         }
         List<User> activeManagers = findActiveAssignedManagers(cinemaId);
         if (!activeManagers.isEmpty()) {
@@ -280,7 +280,7 @@ public class CinemaRefundAuthorityService {
                     .map(u -> u.getFullName() != null && !u.getFullName().isBlank() ? u.getFullName() : u.getEmail())
                     .collect(Collectors.joining(", "));
             throw new BusinessException(HttpStatus.FORBIDDEN, "MANAGER_OWNS_CINEMA_OPERATIONS",
-                    "Không thể tiếp quản vì rạp vẫn đang có Quản lý hoạt động (" + managerNames + ").");
+                    "Cannot take over because this cinema currently has an active Manager (" + managerNames + ").");
         }
         List<Map<String, Object>> inactiveAssignedSnapshot = cinemaId == null ? List.of() :
                 userRepository.findByRoleIgnoreCaseAndCinemaId("MANAGER", cinemaId).stream()
@@ -328,7 +328,7 @@ public class CinemaRefundAuthorityService {
             throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Authentication required.");
         }
         if (!"ACTIVE".equalsIgnoreCase(trimUpper(actor.getAccountStatus()))) {
-            throw new BusinessException(HttpStatus.FORBIDDEN, "ACCOUNT_INACTIVE", "Tài khoản không ở trạng thái hoạt động.");
+            throw new BusinessException(HttpStatus.FORBIDDEN, "ACCOUNT_INACTIVE", "Account is not active.");
         }
         String role = trimUpper(actor.getRole());
         if ("MANAGER".equals(role)) {
@@ -336,7 +336,7 @@ public class CinemaRefundAuthorityService {
                 recordUnauthorizedAnomalySafely(actor, cinemaId, refundRequestId, "CROSS_CINEMA_OPERATION_FORBIDDEN",
                         "Manager attempted operation " + operationName + " on unassigned cinema #" + cinemaId);
                 throw new BusinessException(HttpStatus.FORBIDDEN, "CROSS_CINEMA_OPERATION_FORBIDDEN",
-                        "Quản lý chỉ có toàn quyền xử lý hoàn tiền, khiếu nại và chi tiền cho rạp được phân công.");
+                        "Managers only have authority to process refunds, appeals, and payouts for their assigned cinema.");
             }
             return new AuthorityDecision(actor, false, null);
         }
@@ -349,20 +349,20 @@ public class CinemaRefundAuthorityService {
                 recordUnauthorizedAnomalySafely(actor, cinemaId, refundRequestId, "MANAGER_OWNS_CINEMA_OPERATIONS",
                         "Admin attempted direct operation " + operationName + " while active Manager(s) own cinema #" + cinemaId);
                 throw new BusinessException(HttpStatus.FORBIDDEN, "MANAGER_OWNS_CINEMA_OPERATIONS",
-                        "Rạp này đang có Quản lý phụ trách hoạt động (" + managerNames
-                                + "). Quản trị viên chỉ theo dõi/kiểm toán và chỉ tiếp quản vận hành trực tiếp ("
+                        "This cinema currently has an active Manager (" + managerNames
+                                + "). Administrators monitor/audit only and may take over direct operations ("
                                 + (operationName != null ? operationName : "OPERATION")
-                                + ") khi rạp chưa có Quản lý hoạt động.");
+                                + ") only when no active Manager is assigned.");
             }
             if (!isAdminTakeoverActive(cinemaId, refundRequestId)) {
                 throw new BusinessException(HttpStatus.CONFLICT, "ADMIN_TAKEOVER_REQUIRED",
-                        "Rạp chưa có Quản lý hoạt động. Quản trị viên cần xác nhận 'Tiếp quản vận hành hoàn tiền' (Take Over Refund Operations) và ghi nhận lý do trước khi thực hiện thao tác thay thế ("
+                        "This cinema has no active Manager. An Administrator must confirm 'Take Over Refund Operations' and record a reason before performing replacement actions ("
                                 + (operationName != null ? operationName : "OPERATION") + ").");
             }
             return new AuthorityDecision(actor, true, REASON_NO_ACTIVE_ASSIGNED_MANAGER);
         }
         throw new BusinessException(HttpStatus.FORBIDDEN, "REFUND_OPERATION_FORBIDDEN",
-                "Tài khoản không có quyền thực hiện nghiệp vụ hoàn tiền / chi trả.");
+                "Account does not have permission to perform refund/payout operations.");
     }
 
     private void recordUnauthorizedAnomalySafely(User actor,
@@ -431,10 +431,10 @@ public class CinemaRefundAuthorityService {
             row.put("takeoverReason", takeover != null ? takeover.reason() : null);
             row.put("currentOperationalOwner", resolveCurrentOperationalOwnerLabel(c.getCinemaId(), null));
             row.put("policyNotice", hasManager
-                    ? "Quản lý rạp chịu trách nhiệm toàn bộ thẩm định, khiếu nại và chi trả PayOS."
+                    ? "Cinema Manager owns all refund reviews, appeals, and PayOS payouts."
                     : (takeover != null && takeover.active()
-                            ? "Chưa có Quản lý hoạt động — Admin đã xác nhận tiếp quản vận hành thay thế."
-                            : "Chưa có Quản lý hoạt động — Chờ Admin xác nhận 'Tiếp quản vận hành hoàn tiền' trước khi xử lý."));
+                            ? "No active Manager — Admin has confirmed replacement operations takeover."
+                            : "No active Manager — Awaiting Admin confirmation of 'Take Over Refund Operations' before processing."));
             out.add(row);
         }
         return out;

@@ -1,6 +1,5 @@
 package com.boxcinema.customer.service.impl;
 
-import com.boxcinema.common.dto.UserSummaryDto;
 import com.boxcinema.common.entity.Cinema;
 import com.boxcinema.common.entity.FoodCombo;
 import com.boxcinema.common.entity.Movie;
@@ -9,7 +8,6 @@ import com.boxcinema.common.repository.CinemaRepository;
 import com.boxcinema.common.repository.FoodComboRepository;
 import com.boxcinema.common.repository.MovieRepository;
 import com.boxcinema.common.repository.PromotionRepository;
-import com.boxcinema.common.security.BoxCinemaUserDetails;
 import com.boxcinema.customer.dto.request.ChatMessageRequest;
 import com.boxcinema.customer.dto.response.ChatMessageResponse;
 import com.boxcinema.customer.service.ChatbotService;
@@ -20,15 +18,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.*;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.*;
 
 @Service
@@ -54,12 +48,6 @@ public class ChatbotServiceImpl implements ChatbotService {
     private volatile String cachedSystemPrompt = null;
     private volatile long lastSystemPromptCacheTime = 0;
     private static final long PROMPT_CACHE_DURATION_MS = 5 * 60 * 1000; // 5-minute memory cache
-
-    @Value("${app.chatbot.n8n.webhook-url:http://localhost:5678/webhook/box-cinema-chat}")
-    private String n8nWebhookUrl;
-
-    @Value("${app.chatbot.n8n.timeout-seconds:25}")
-    private int timeoutSeconds;
 
     @Autowired
     public ChatbotServiceImpl(RestTemplateBuilder restTemplateBuilder,
@@ -111,43 +99,6 @@ public class ChatbotServiceImpl implements ChatbotService {
             } catch (Exception ex) {
                 log.error("Direct Gemini API call failed: {}. Falling back to smart catalog fallback.", ex.getMessage(), ex);
             }
-        }
-
-        // 3. Fallback to n8n Webhook if configured and reachable
-        try {
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("message", userMessage);
-            payload.put("sessionId", sessionId);
-            payload.put("timestamp", Instant.now().toString());
-            payload.put("userContext", extractCurrentUserContext());
-
-            HttpHeaders headers = new HttpHeaders();
-            headers.setContentType(MediaType.APPLICATION_JSON);
-            headers.setAccept(List.of(MediaType.APPLICATION_JSON));
-
-            HttpEntity<Map<String, Object>> entity = new HttpEntity<>(payload, headers);
-
-            log.info("Sending chat message to n8n webhook: {} (sessionId={})", n8nWebhookUrl, sessionId);
-
-            ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
-                    n8nWebhookUrl,
-                    HttpMethod.POST,
-                    entity,
-                    new ParameterizedTypeReference<>() {}
-            );
-
-            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
-                Map<String, Object> body = response.getBody();
-                String reply = extractReplyText(body);
-
-                ChatMessageResponse chatResponse = ChatMessageResponse.success(reply);
-                chatResponse.setSuggestions(getDefaultFollowUpSuggestions(userMessage));
-                return chatResponse;
-            }
-        } catch (ResourceAccessException ex) {
-            log.warn("Cannot reach n8n webhook at {}: {}", n8nWebhookUrl, ex.getMessage());
-        } catch (Exception ex) {
-            log.error("Error calling n8n fallback: {}", ex.getMessage());
         }
 
         // 3. Smart Instant Rule-Based Fallback using real database catalog
@@ -536,49 +487,6 @@ public class ChatbotServiceImpl implements ChatbotService {
                 "Ticket cancellation policy"
         ));
         return config;
-    }
-
-    private String extractReplyText(Map<String, Object> body) {
-        if (body.containsKey("reply") && body.get("reply") != null) {
-            return String.valueOf(body.get("reply"));
-        }
-        if (body.containsKey("output") && body.get("output") != null) {
-            return String.valueOf(body.get("output"));
-        }
-        if (body.containsKey("text") && body.get("text") != null) {
-            return String.valueOf(body.get("text"));
-        }
-        if (body.containsKey("response") && body.get("response") != null) {
-            return String.valueOf(body.get("response"));
-        }
-        return "Thank you for contacting BOX Cinema. Is there anything else I can assist you with?";
-    }
-
-    private Map<String, Object> extractCurrentUserContext() {
-        Map<String, Object> userContext = new LinkedHashMap<>();
-        try {
-            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-            if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
-                userContext.put("authenticated", true);
-                if (auth.getPrincipal() instanceof BoxCinemaUserDetails userDetails) {
-                    UserSummaryDto summary = userDetails.getUserSummary();
-                    if (summary != null) {
-                        userContext.put("userId", summary.getUserId());
-                        userContext.put("fullName", summary.getFullName());
-                        userContext.put("email", summary.getEmail());
-                        userContext.put("phone", summary.getPhone());
-                        userContext.put("role", summary.getRole());
-                    }
-                } else {
-                    userContext.put("name", auth.getName());
-                }
-            } else {
-                userContext.put("authenticated", false);
-            }
-        } catch (Exception ignored) {
-            userContext.put("authenticated", false);
-        }
-        return userContext;
     }
 
     private ChatMessageResponse getFallbackResponse(String friendlyMessage) {

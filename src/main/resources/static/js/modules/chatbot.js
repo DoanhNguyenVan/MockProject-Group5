@@ -164,7 +164,7 @@
 
       if (response.ok) {
         const data = await response.json();
-        appendMessage(data.reply || "Tôi đã nhận được thông tin từ bạn.", "bot");
+        appendMessage(data.reply || "I have received your message.", "bot");
         if (Array.isArray(data.suggestions) && data.suggestions.length > 0) {
           renderSuggestions(data.suggestions);
         }

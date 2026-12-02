@@ -859,7 +859,7 @@ public class RefundService {
     @Transactional(readOnly = true)
     public List<RefundRequestDetailDto> listCustomerOwnRefunds(Long userId, boolean rejectedOnly) {
         if (userId == null) {
-            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Vui lòng đăng nhập.");
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Please sign in to continue.");
         }
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "User not found."));
@@ -889,13 +889,13 @@ public class RefundService {
     @Transactional(readOnly = true)
     public RefundRequestDetailDto getCustomerOwnRefundDetail(String requestCode, Long userId) {
         if (userId == null) {
-            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Vui lòng đăng nhập.");
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Please sign in to continue.");
         }
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "User not found."));
         RefundRequest req = refundRequestRepository.findByRequestCodeIgnoreCase(requestCode != null ? requestCode.trim() : "")
                 .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND",
-                        "Không tìm thấy yêu cầu hoàn tiền: " + requestCode));
+                        "Refund request not found: " + requestCode));
         boolean ownsById = req.getCustomerUser() != null && userId.equals(req.getCustomerUser().getUserId());
         boolean ownsByBooking = req.getBooking() != null && req.getBooking().getUser() != null
                 && userId.equals(req.getBooking().getUser().getUserId());
@@ -904,7 +904,7 @@ public class RefundService {
                 && user.getEmail().trim().equalsIgnoreCase(req.getPurchaseEmail().trim());
         if (!ownsById && !ownsByBooking && !ownsByEmail) {
             throw new BusinessException(HttpStatus.FORBIDDEN, "REFUND_ACCESS_DENIED",
-                    "Bạn không có quyền xem yêu cầu hoàn tiền của khách hàng khác.");
+                    "You do not have permission to view another customer's refund request.");
         }
         return mapToDetailDto(req, false);
     }
@@ -912,7 +912,7 @@ public class RefundService {
     @Transactional(readOnly = true)
     public List<RefundAppealResponseDto> listCustomerOwnAppeals(Long userId) {
         if (userId == null) {
-            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Vui lòng đăng nhập.");
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Please sign in to continue.");
         }
         List<RefundRequestDetailDto> myRefunds = listCustomerOwnRefunds(userId, false);
         List<RefundAppealResponseDto> all = new ArrayList<>();
@@ -943,12 +943,12 @@ public class RefundService {
 
     public RefundRequestDetailDto withdrawCustomerOwnRefund(String requestCode, Long userId, String reason) {
         if (userId == null) {
-            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Vui lòng đăng nhập.");
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Please sign in to continue.");
         }
         String cleanCode = requestCode == null ? "" : requestCode.trim();
         RefundRequest req = refundRequestRepository.findByRequestCodeIgnoreCase(cleanCode)
                 .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND",
-                        "Không tìm thấy yêu cầu hoàn tiền: " + cleanCode));
+                        "Refund request not found: " + cleanCode));
         approvalTxService.withdrawByCustomer(req.getId(), userId, reason);
         return getCustomerOwnRefundDetail(cleanCode, userId);
     }
@@ -1273,7 +1273,7 @@ public class RefundService {
                     cinemaRefundAuthorityService.validateOperationalAuthorityReadOnly(adminUserId, rrCinemaId, "BATCH_PAYOUT_PREVIEW", rr.getId());
                 } else if (actor.getCinemaId() == null || !actor.getCinemaId().equals(rrCinemaId)) {
                     throw new BusinessException(HttpStatus.FORBIDDEN, "CROSS_CINEMA_OPERATION_FORBIDDEN",
-                            "Quản lý chỉ được xem trước chi tiền cho rạp được phân công.");
+                            "Managers can only preview payouts for their assigned cinema.");
                 }
             }
             reqMap.put(rr.getId(), rr);
@@ -1289,7 +1289,7 @@ public class RefundService {
             if (rr == null) {
                 item.setRequestCode("#" + id);
                 item.setEligible(false);
-                item.setIneligibleReasons(List.of("Không tìm thấy yêu cầu hoàn tiền."));
+                item.setIneligibleReasons(List.of("Refund request not found."));
                 preview.getIneligibleItems().add(item);
                 continue;
             }
@@ -1298,12 +1298,12 @@ public class RefundService {
             boolean eligible = eval.eligible();
             if (sharedBeneficiaryIds.contains(rr.getId())) {
                 eligible = false;
-                reasons.add("Tài khoản ngân hàng nhận tiền bị trùng lặp giữa nhiều đơn hàng/khách hàng trong cùng lô duyệt chi (SHARED_BENEFICIARY_IN_BATCH).");
+                reasons.add("Recipient bank account is duplicated across multiple orders/customers in the same payout batch (SHARED_BENEFICIARY_IN_BATCH).");
             }
             if (isAdmin && cinemaRefundAuthorityService != null && rr.getCinema() != null
                     && cinemaRefundAuthorityService.hasActiveAssignedManager(rr.getCinema().getCinemaId())) {
                 eligible = false;
-                reasons.add("Rạp này đang có Quản lý phụ trách hoạt động — Admin chỉ giám sát và không trực tiếp duyệt chi (MANAGER_OWNS_CINEMA_OPERATIONS).");
+                reasons.add("This cinema has an active Manager — Admins only monitor and do not approve payouts directly (MANAGER_OWNS_CINEMA_OPERATIONS).");
             }
             item.setRequestCode(rr.getRequestCode());
             item.setBookingCode(rr.getBooking() != null ? rr.getBooking().getBookingCode() : rr.getSubmittedOrderCode());
@@ -1495,11 +1495,11 @@ public class RefundService {
                         succeededCount++;
                         succeededTotal += tx.getAmount() != null ? tx.getAmount() : amtVnd;
                         itemRes.setResultStatus("SUCCEEDED");
-                        itemRes.setMessage("Chuyển tiền thành công (" + tx.getReferenceId() + ").");
+                        itemRes.setMessage("Payout succeeded (" + tx.getReferenceId() + ").");
                     } else if ("FAILED".equals(txStatus)) {
                         failedCount++;
                         itemRes.setResultStatus("FAILED");
-                        itemRes.setMessage(tx.getErrorMessage() != null ? tx.getErrorMessage() : "PayOS payout thất bại.");
+                        itemRes.setMessage(tx.getErrorMessage() != null ? tx.getErrorMessage() : "PayOS payout failed.");
                     } else {
                         boolean unknown = "UNKNOWN_OUTCOME".equalsIgnoreCase(tx.getTransactionState())
                                 || "MANUAL_RECONCILE_REQUIRED".equalsIgnoreCase(tx.getTransactionState())
@@ -1508,11 +1508,11 @@ public class RefundService {
                         if (unknown) {
                             unknownCount++;
                             itemRes.setResultStatus("UNKNOWN_OUTCOME");
-                            itemRes.setMessage(tx.getErrorMessage() != null ? tx.getErrorMessage() : "Chưa xác định kết quả — cần đối soát lại.");
+                            itemRes.setMessage(tx.getErrorMessage() != null ? tx.getErrorMessage() : "Outcome unknown — manual reconciliation required.");
                         } else {
                             processingCount++;
                             itemRes.setResultStatus("PROCESSING");
-                            itemRes.setMessage("PayOS đang xử lý (" + tx.getReferenceId() + ").");
+                            itemRes.setMessage("PayOS is processing (" + tx.getReferenceId() + ").");
                         }
                     }
                 } else {
@@ -1923,7 +1923,7 @@ public class RefundService {
     public Map<String, Object> getAdminRefundOverview(Long adminUserId) {
         User admin = requireManagerOrAdminRead(adminUserId, null);
         if (!"ADMIN".equalsIgnoreCase(admin.getRole())) {
-            throw new BusinessException(HttpStatus.FORBIDDEN, "ADMIN_ONLY", "Chỉ Quản trị viên mới được xem tổng quan hệ thống.");
+            throw new BusinessException(HttpStatus.FORBIDDEN, "ADMIN_ONLY", "Only administrators can view the system overview.");
         }
         List<RefundRequest> all = refundRequestRepository.findAll();
         long totalRequests = all.size();
@@ -2034,7 +2034,7 @@ public class RefundService {
     public Page<RefundRequestDetailDto> listAdminReplacementQueue(Long adminUserId, int page, int size) {
         User admin = requireManagerOrAdminRead(adminUserId, null);
         if (!"ADMIN".equalsIgnoreCase(admin.getRole())) {
-            throw new BusinessException(HttpStatus.FORBIDDEN, "ADMIN_ONLY", "Chỉ Quản trị viên mới xem được hàng đợi vận hành thay thế.");
+            throw new BusinessException(HttpStatus.FORBIDDEN, "ADMIN_ONLY", "Only administrators can view the replacement operations queue.");
         }
         List<RefundRequest> candidates = refundRequestRepository.findAll().stream()
                 .filter(r -> {

@@ -56,7 +56,7 @@
             <div class="d-inline-flex align-items-center gap-2 px-3 py-2 rounded"
                  style="background: var(--box-bg-elevated); border: 1px solid var(--box-border-color); font-size: 13px; font-weight: 600; color: var(--box-text-primary);">
               <span style="color: var(--box-gold);">📍</span>
-              <span th:text="${cinema.cinemaName}">BOX Cinema Hà Nội</span>
+              <span th:text="${cinema.cinemaName}">BOX Cinema Hanoi</span>
             </div>
 
             <a th:href="@{/manager/showtimes}" class="admin-button text-decoration-none d-inline-flex align-items-center">Clear</a>
@@ -67,7 +67,7 @@
             <div class="d-flex justify-content-between align-items-center px-4 py-3" style="border-bottom: 1px solid var(--box-border-color); background: var(--box-bg-elevated);">
               <div class="d-flex align-items-center gap-2">
                 <h2 style="font-size: 15px; font-weight: 700; margin: 0; color: var(--box-text-primary);">Regional Showtimes</h2>
-                <span class="badge bg-success" style="font-size: 11px;" th:text="${cinema.city}">Hà Nội</span>
+                <span class="badge bg-success" style="font-size: 11px;" th:text="${cinema.city}">Hanoi</span>
               </div>
               <span id="showtimeTotalCount" style="font-size: 12px; color: var(--box-text-muted);" th:text="'Total: ' + ${#lists.size(showtimes)}">Total: 0</span>
             </div>
@@ -124,7 +124,7 @@
                     </td>
                     <td>
                       <div style="font-weight: 600; color: var(--box-text-primary);" th:text="${st.room.roomName}">Screen 01</div>
-                      <div style="font-size: 12px; color: var(--box-text-secondary);" th:text="${cinema != null ? cinema.cinemaName : 'BOX Cinema'}">BOX Cinema Hà Nội</div>
+                      <div style="font-size: 12px; color: var(--box-text-secondary);" th:text="${cinema != null ? cinema.cinemaName : 'BOX Cinema'}">BOX Cinema Hanoi</div>
                     </td>
                     <td style="text-align: center;">
                       <span class="badge"
@@ -143,8 +143,8 @@
                       </div>
                     </td>
                     <td style="text-align: right; font-weight: 700; color: var(--box-gold);"
-                        th:text="${#numbers.formatDecimal(st.basePrice, 0, 'COMMA', 0, 'POINT')} + ' đ'">
-                      75,000 đ
+                        th:text="${#numbers.formatDecimal(st.basePrice, 0, 'COMMA', 0, 'POINT')} + ' VND'">
+                      75,000 VND
                     </td>
                     <td style="text-align: center;">
                       <span th:if="${st.status == 'ACTIVE'}" class="badge bg-success" style="font-weight: 600;">ACTIVE</span>
