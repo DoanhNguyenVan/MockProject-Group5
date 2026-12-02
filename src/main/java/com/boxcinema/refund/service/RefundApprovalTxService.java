@@ -90,10 +90,22 @@ public class RefundApprovalTxService {
     private RefundLimitService refundLimitService;
 
     @Autowired(required = false)
+    private CinemaRefundAuthorityService cinemaRefundAuthorityService;
+
+    @Autowired(required = false)
     private PayoutProviderAdapter payoutProviderAdapter;
 
     @Autowired(required = false)
     private BankDataEncryptionService bankEncryptionService;
+
+    @Autowired(required = false)
+    private UserNotificationService userNotificationService;
+
+    @Autowired(required = false)
+    private RefundFinancialLedgerService ledgerService;
+
+    @org.springframework.beans.factory.annotation.Value("${app.refund.appeal-window-days:7}")
+    private int appealWindowDays = 7;
 
     public void setRefundDeadlineService(RefundDeadlineService refundDeadlineService) {
         this.refundDeadlineService = refundDeadlineService;
@@ -206,7 +218,11 @@ public class RefundApprovalTxService {
         }
     }
 
-    public record ReviewOutcome(boolean triggerVoucherRecovery, Long refundRequestId, Long firstApprovedItemId) {}
+    public record ReviewOutcome(boolean triggerVoucherRecovery, boolean cashPayoutRequired, Long refundRequestId, Long firstApprovedItemId) {
+        public ReviewOutcome(boolean triggerVoucherRecovery, Long refundRequestId, Long firstApprovedItemId) {
+            this(triggerVoucherRecovery, false, refundRequestId, firstApprovedItemId);
+        }
+    }
 
     public record PayoutDispatchPrep(boolean proceed, boolean alreadyProcessed, String resultCode, String message, Long amountVnd) {}
 
@@ -225,7 +241,10 @@ public class RefundApprovalTxService {
                     .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Actor not found."));
             RefundRequest lookup = refundRequestRepository.findById(refundRequestId)
                     .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Refund request not found."));
-            enforceBranchIsolation(preActor, lookup);
+            String preAction = reviewDto != null && reviewDto.getAction() != null
+                    ? reviewDto.getAction().trim().toUpperCase(Locale.ROOT)
+                    : "DECIDE_ITEMS";
+            validateOperationalAuthorityReadOnly(preActor, lookup, "REFUND_REVIEW_" + preAction);
             Long bId = lookup.getBooking().getBookingId();
             if (entityManager != null && TransactionSynchronizationManager.isActualTransactionActive()) {
                 entityManager.detach(lookup);
@@ -251,17 +270,16 @@ public class RefundApprovalTxService {
 
         User actor = userRepository.findById(actorUserId)
                 .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Actor not found."));
-        enforceBranchIsolation(actor, req);
-
-        if (req.getCustomerUser() != null && actor.getUserId().equals(req.getCustomerUser().getUserId())) {
-            throw new BusinessException(HttpStatus.FORBIDDEN, "SELF_APPROVAL_FORBIDDEN",
-                    "Maker-checker violation: You cannot review or approve your own refund request.");
-        }
 
         String prevStatus = req.getRequestStatus() != null ? req.getRequestStatus().toUpperCase(Locale.ROOT) : "PENDING_REVIEW";
         String action = reviewDto != null && reviewDto.getAction() != null
                 ? reviewDto.getAction().trim().toUpperCase(Locale.ROOT)
                 : "DECIDE_ITEMS";
+        requireOperationalAuthority(actor, req, "REFUND_REVIEW_" + action);
+        if (req.getCustomerUser() != null && actor.getUserId().equals(req.getCustomerUser().getUserId())) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "SELF_APPROVAL_FORBIDDEN",
+                    "Maker-checker violation: You cannot review or approve your own refund request.");
+        }
         LocalDateTime now = LocalDateTime.now();
 
         if ("CANCEL".equals(action)) {
@@ -342,12 +360,21 @@ public class RefundApprovalTxService {
         if ("MARK_INELIGIBLE".equals(action)) {
             String note = requireNonBlankNote(reviewDto != null ? reviewDto.getNote() : null,
                     "Ineligibility reason is mandatory when marking a request INELIGIBLE.");
+            String internalNote = (reviewDto != null && reviewDto.getInternalNote() != null && !reviewDto.getInternalNote().isBlank())
+                    ? reviewDto.getInternalNote().trim() : null;
+            LocalDateTime appealDeadline = now.plusDays(Math.max(1, appealWindowDays));
             req.setRequestStatus("INELIGIBLE");
+            req.setWorkflowStatus("REJECTED");
             req.setPayoutStatus("NOT_REQUIRED");
             req.setVoucherStatus("NOT_REQUIRED");
             req.setReviewedBy(actor);
             req.setReviewedAt(now);
+            req.setRejectedAt(now);
+            req.setAppealDeadlineAt(appealDeadline);
             req.setDecisionNote(note);
+            if (internalNote != null) {
+                req.setInternalNote(internalNote);
+            }
             for (RefundRequestItem item : items) {
                 item.setItemStatus("REJECTED");
                 item.setApprovedQuantity(0);
@@ -361,7 +388,11 @@ public class RefundApprovalTxService {
             refundRequestItemRepository.saveAll(items);
             refundRequestRepository.save(req);
             appendHistory(req, null, actor, "MARKED_INELIGIBLE", prevStatus, "INELIGIBLE", note);
-            refundEmailService.enqueueRejectedEmail(req, items);
+            String dedupSuffix = "R" + Math.max(1, historyRepository.findByRefundRequest_IdOrderByCreatedAtAsc(req.getId()).size());
+            refundEmailService.enqueueRejectedEmail(req, items, note, appealDeadline, dedupSuffix);
+            if (userNotificationService != null) {
+                userNotificationService.notifyRefundRejected(req, note, appealDeadline, dedupSuffix);
+            }
             recordAudit(req, actor, "REFUND_INELIGIBLE");
             return new ReviewOutcome(false, req.getId(), null);
         }
@@ -392,6 +423,10 @@ public class RefundApprovalTxService {
 
             appendHistory(req, null, actor, "REQUEST_MORE_INFO", prevStatus, "MORE_INFO_REQUIRED", note);
             refundEmailService.enqueueMoreInfoEmail(req, comm.getId(), comm.getMessage());
+            if (userNotificationService != null) {
+                userNotificationService.notifyMoreInfoRequired(req, comm.getId(), comm.getMessage());
+            }
+            recordAudit(req, actor, "REFUND_MORE_INFO_REQUESTED");
             return new ReviewOutcome(false, req.getId(), null);
         }
 
@@ -453,10 +488,6 @@ public class RefundApprovalTxService {
 
             if (req.isDeadlineExceeded() && req.getDeadlineExceptionBy() == null) {
                 if (Boolean.TRUE.equals(reviewDto.getDeadlineExceptionApproved())) {
-                    if (!"ADMIN".equalsIgnoreCase(actor.getRole())) {
-                        throw new BusinessException(HttpStatus.FORBIDDEN, "ADMIN_DEADLINE_EXCEPTION_ONLY",
-                                "Only an ADMIN can grant a refund deadline exception.");
-                    }
                     String exReason = (reviewDto.getDeadlineExceptionReason() != null && !reviewDto.getDeadlineExceptionReason().isBlank())
                             ? reviewDto.getDeadlineExceptionReason().trim()
                             : (reviewDto.getNote() != null ? reviewDto.getNote().trim() : "");
@@ -471,7 +502,7 @@ public class RefundApprovalTxService {
                 } else {
                     throw new BusinessException(HttpStatus.CONFLICT, "REFUND_DEADLINE_EXCEEDED",
                             "Refund request exceeds the refund deadline (" + req.getRefundDeadlineAt()
-                                    + "). An explicit ADMIN deadline exception with mandatory reason is required.");
+                                    + "). An explicit deadline exception with mandatory reason is required.");
                 }
             }
         }
@@ -725,20 +756,63 @@ public class RefundApprovalTxService {
             appendHistory(req, null, actor, histAction, prevStatus, req.getRequestStatus(), histNote);
             refundEmailService.enqueueApprovedEmail(req);
             recordAudit(req, actor, hasCashPayout ? "REFUND_QUEUED_FOR_PAYOUT" : ("REFUND_" + req.getRequestStatus()));
+            if (ledgerService != null) {
+                long approvedCashVnd = PurchaseSnapshotService.toVndLong(totalCashApproved);
+                long approvedVoucherVnd = PurchaseSnapshotService.toVndLong(totalVoucherApproved);
+                ledgerService.recordEntry(
+                        hasCashPayout ? "REFUND_RESERVATION" : "REFUND_APPROVAL",
+                        "RFD_APPROVAL:" + req.getId(),
+                        req.getCinema() != null ? req.getCinema().getCinemaId() : null,
+                        booking.getBookingId(),
+                        req.getId(),
+                        null, null, null,
+                        actor,
+                        approvedCashVnd,
+                        approvedVoucherVnd,
+                        0L,
+                        Map.of("requestStatus", req.getRequestStatus(), "hasCashPayout", hasCashPayout)
+                );
+            }
             boolean shouldTriggerVoucher = totalVoucherApproved.compareTo(BigDecimal.ZERO) > 0
                     && !"ISSUED".equals(prevVoucherStatus) && !"GENERATED".equals(prevVoucherStatus);
-            return new ReviewOutcome(shouldTriggerVoucher, req.getId(), firstApprovedItemId);
+            return new ReviewOutcome(shouldTriggerVoucher, hasCashPayout, req.getId(), firstApprovedItemId);
         } else {
+            String customerVisibleReason = (req.getDecisionNote() != null && !req.getDecisionNote().isBlank())
+                    ? req.getDecisionNote().trim()
+                    : items.stream()
+                        .map(RefundRequestItem::getDecisionReason)
+                        .filter(r -> r != null && !r.isBlank())
+                        .findFirst()
+                        .map(String::trim)
+                        .orElse(null);
+            if (customerVisibleReason == null || customerVisibleReason.isBlank()) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "REJECTION_REASON_REQUIRED",
+                        "Lý do từ chối là bắt buộc khi từ chối yêu cầu hoàn tiền.");
+            }
+            String internalNote = (reviewDto != null && reviewDto.getInternalNote() != null && !reviewDto.getInternalNote().isBlank())
+                    ? reviewDto.getInternalNote().trim() : null;
+            LocalDateTime appealDeadline = now.plusDays(Math.max(1, appealWindowDays));
             req.setRequestStatus("REJECTED");
+            req.setWorkflowStatus("REJECTED");
             req.setPayoutStatus("NOT_REQUIRED");
             req.setVoucherStatus("NOT_REQUIRED");
+            req.setRejectedAt(now);
+            req.setAppealDeadlineAt(appealDeadline);
+            req.setDecisionNote(customerVisibleReason);
+            if (internalNote != null) {
+                req.setInternalNote(internalNote);
+            }
             refundRequestItemRepository.saveAll(items);
             refundRequestRepository.save(req);
 
-            appendHistory(req, null, actor, "REQUEST_REJECTED", prevStatus, "REJECTED", req.getDecisionNote());
-            refundEmailService.enqueueRejectedEmail(req, items);
+            appendHistory(req, null, actor, "REQUEST_REJECTED", prevStatus, "REJECTED", customerVisibleReason);
+            String dedupSuffix = "R" + Math.max(1, historyRepository.findByRefundRequest_IdOrderByCreatedAtAsc(req.getId()).size());
+            refundEmailService.enqueueRejectedEmail(req, items, customerVisibleReason, appealDeadline, dedupSuffix);
+            if (userNotificationService != null) {
+                userNotificationService.notifyRefundRejected(req, customerVisibleReason, appealDeadline, dedupSuffix);
+            }
             recordAudit(req, actor, "REFUND_REJECTED");
-            return new ReviewOutcome(false, req.getId(), null);
+            return new ReviewOutcome(false, false, req.getId(), null);
         }
     }
 
@@ -762,11 +836,9 @@ public class RefundApprovalTxService {
         PreLockInfo preLock = runInTx(readOnlyTxTemplate, () -> {
             User preAdmin = userRepository.findById(adminUserId)
                     .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Actor not found."));
-            if (!"ADMIN".equalsIgnoreCase(preAdmin.getRole())) {
-                throw new BusinessException(HttpStatus.FORBIDDEN, "ADMIN_PAYOUT_ONLY", "Only Admin can approve and dispatch cash payouts.");
-            }
             RefundRequest lookup = refundRequestRepository.findById(refundRequestId)
                     .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Refund request not found: " + refundRequestId));
+            validateOperationalAuthorityReadOnly(preAdmin, lookup, "APPROVE_AND_DISPATCH_PAYOUT");
             Long bId = lookup.getBooking().getBookingId();
             if (entityManager != null && TransactionSynchronizationManager.isActualTransactionActive()) {
                 entityManager.detach(lookup);
@@ -782,9 +854,7 @@ public class RefundApprovalTxService {
                     .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Refund request not found."));
             User admin = userRepository.findById(adminUserId)
                     .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Actor not found."));
-            if (!"ADMIN".equalsIgnoreCase(admin.getRole())) {
-                throw new BusinessException(HttpStatus.FORBIDDEN, "ADMIN_PAYOUT_ONLY", "Only Admin can approve and dispatch cash payouts.");
-            }
+            requireOperationalAuthority(admin, req, "APPROVE_AND_DISPATCH_PAYOUT");
 
             String prevStatus = upper(req.getRequestStatus());
             String prevPayout = upper(req.getPayoutStatus());
@@ -930,11 +1000,9 @@ public class RefundApprovalTxService {
         PreLockInfo preLock = runInTx(readOnlyTxTemplate, () -> {
             User preAdmin = userRepository.findById(adminUserId)
                     .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Actor not found."));
-            if (!"ADMIN".equalsIgnoreCase(preAdmin.getRole())) {
-                throw new BusinessException(HttpStatus.FORBIDDEN, "ADMIN_PAYOUT_ONLY", "Only Admin can reject cash payouts.");
-            }
             RefundRequest lookup = refundRequestRepository.findById(refundRequestId)
                     .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Refund request not found."));
+            validateOperationalAuthorityReadOnly(preAdmin, lookup, "REJECT_PAYOUT");
             Long bId = lookup.getBooking().getBookingId();
             if (entityManager != null && TransactionSynchronizationManager.isActualTransactionActive()) {
                 entityManager.detach(lookup);
@@ -956,9 +1024,7 @@ public class RefundApprovalTxService {
 
             User admin = userRepository.findById(adminUserId)
                     .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Actor not found."));
-            if (!"ADMIN".equalsIgnoreCase(admin.getRole())) {
-                throw new BusinessException(HttpStatus.FORBIDDEN, "ADMIN_PAYOUT_ONLY", "Only Admin can reject cash payouts.");
-            }
+            requireOperationalAuthority(admin, req, "REJECT_PAYOUT");
 
             String prevStatus = upper(req.getRequestStatus());
             if (payoutRepository != null && payoutRepository.findByActiveRequestLock(refundRequestId).isPresent()
@@ -976,14 +1042,18 @@ public class RefundApprovalTxService {
                     "REJECTED", false, admin.getUserId(), cleanReason);
             if (refundLimitService != null) {
                 refundLimitService.releaseReservationsOnFailureCancelOrReject(
-                        req.getId(), "Payout rejected by Admin: " + cleanReason);
+                        req.getId(), "Payout rejected: " + cleanReason);
             }
 
             LocalDateTime now = LocalDateTime.now();
+            LocalDateTime appealDeadline = now.plusDays(Math.max(1, appealWindowDays));
             req.setRequestStatus("PAYOUT_REJECTED");
+            req.setWorkflowStatus("REJECTED");
             req.setPayoutStatus("REJECTED");
             req.setPayoutDecidedBy(admin);
             req.setPayoutDecidedAt(now);
+            req.setRejectedAt(now);
+            req.setAppealDeadlineAt(appealDeadline);
             req.setPayoutDecisionNote(cleanReason);
             refundRequestItemRepository.saveAll(items);
             refundRequestRepository.save(req);
@@ -1001,7 +1071,11 @@ public class RefundApprovalTxService {
             audit.setDetailsJson(toJson(Map.of("reason", cleanReason)));
             auditLogRepository.save(audit);
 
-            refundEmailService.enqueuePayoutRejectedEmail(req, cleanReason);
+            String dedupSuffix = "P" + Math.max(1, historyRepository.findByRefundRequest_IdOrderByCreatedAtAsc(req.getId()).size());
+            refundEmailService.enqueuePayoutRejectedEmail(req, cleanReason, appealDeadline, dedupSuffix);
+            if (userNotificationService != null) {
+                userNotificationService.notifyRefundRejected(req, cleanReason, appealDeadline, dedupSuffix);
+            }
             return null;
         });
     }
@@ -1024,12 +1098,9 @@ public class RefundApprovalTxService {
         PreLockInfo preLock = runInTx(readOnlyTxTemplate, () -> {
             User preAdmin = userRepository.findById(adminUserId)
                     .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Actor not found."));
-            if (!"ADMIN".equalsIgnoreCase(preAdmin.getRole())) {
-                throw new BusinessException(HttpStatus.FORBIDDEN, "ADMIN_PAYOUT_ONLY",
-                        "Only Admin can hold payouts for bank re-verification.");
-            }
             RefundRequest lookup = refundRequestRepository.findById(refundRequestId)
                     .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Refund request not found."));
+            validateOperationalAuthorityReadOnly(preAdmin, lookup, "HOLD_PAYOUT_FOR_REVERIFY");
             Long bId = lookup.getBooking().getBookingId();
             if (entityManager != null && TransactionSynchronizationManager.isActualTransactionActive()) {
                 entityManager.detach(lookup);
@@ -1051,10 +1122,7 @@ public class RefundApprovalTxService {
 
             User admin = userRepository.findById(adminUserId)
                     .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Actor not found."));
-            if (!"ADMIN".equalsIgnoreCase(admin.getRole())) {
-                throw new BusinessException(HttpStatus.FORBIDDEN, "ADMIN_PAYOUT_ONLY",
-                        "Only Admin can hold payouts for bank re-verification.");
-            }
+            requireOperationalAuthority(admin, req, "HOLD_PAYOUT_FOR_REVERIFY");
 
             boolean hasActiveOrSucceededTx = (payoutRepository != null && payoutRepository.findByActiveRequestLock(refundRequestId).isPresent())
                     || Set.of("PENDING", "PROCESSING", "SUCCEEDED").contains(upper(req.getPayoutStatus()))
@@ -1330,6 +1398,26 @@ public class RefundApprovalTxService {
         }
     }
 
+    private void validateOperationalAuthorityReadOnly(User actor, RefundRequest req, String operationName) {
+        Long cinemaId = req != null && req.getCinema() != null ? req.getCinema().getCinemaId() : null;
+        Long refundRequestId = req != null ? req.getId() : null;
+        if (cinemaRefundAuthorityService != null && actor != null && actor.getUserId() != null) {
+            cinemaRefundAuthorityService.validateOperationalAuthorityReadOnly(actor.getUserId(), cinemaId, operationName, refundRequestId);
+            return;
+        }
+        enforceBranchIsolation(actor, req);
+    }
+
+    private void requireOperationalAuthority(User actor, RefundRequest req, String operationName) {
+        Long cinemaId = req != null && req.getCinema() != null ? req.getCinema().getCinemaId() : null;
+        Long refundRequestId = req != null ? req.getId() : null;
+        if (cinemaRefundAuthorityService != null) {
+            cinemaRefundAuthorityService.requireOperationalAuthority(actor, cinemaId, operationName, refundRequestId);
+            return;
+        }
+        enforceBranchIsolation(actor, req);
+    }
+
     private static String requireNonBlankNote(String note, String message) {
         if (note == null || note.isBlank()) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "NOTE_REQUIRED", message);
@@ -1414,12 +1502,9 @@ public class RefundApprovalTxService {
         PreLockInfo preLock = runInTx(readOnlyTxTemplate, () -> {
             User actor = userRepository.findById(actorUserId)
                     .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Actor not found."));
-            if (!"ADMIN".equalsIgnoreCase(actor.getRole())) {
-                throw new BusinessException(HttpStatus.FORBIDDEN, "ADMIN_DEADLINE_EXCEPTION_ONLY",
-                        "Only an ADMIN can grant a refund deadline exception.");
-            }
             RefundRequest lookup = refundRequestRepository.findById(refundRequestId)
                     .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Refund request not found."));
+            validateOperationalAuthorityReadOnly(actor, lookup, "GRANT_DEADLINE_EXCEPTION");
             Long bId = lookup.getBooking().getBookingId();
             if (entityManager != null && TransactionSynchronizationManager.isActualTransactionActive()) {
                 entityManager.detach(lookup);
@@ -1434,10 +1519,7 @@ public class RefundApprovalTxService {
                     .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Refund request not found."));
             User admin = userRepository.findById(actorUserId)
                     .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Actor not found."));
-            if (!"ADMIN".equalsIgnoreCase(admin.getRole())) {
-                throw new BusinessException(HttpStatus.FORBIDDEN, "ADMIN_DEADLINE_EXCEPTION_ONLY",
-                        "Only an ADMIN can grant a refund deadline exception.");
-            }
+            requireOperationalAuthority(admin, req, "GRANT_DEADLINE_EXCEPTION");
             LocalDateTime now = refundDeadlineService != null ? refundDeadlineService.now() : LocalDateTime.now();
             req.setDeadlineExceptionBy(admin.getUserId());
             req.setDeadlineExceptionReason(cleanReason);
@@ -1622,6 +1704,75 @@ public class RefundApprovalTxService {
         details.put("reason", fallbackReason);
         audit.setDetailsJson(toJson(details));
         auditLogRepository.save(audit);
+    }
+
+    public Long withdrawByCustomer(Long refundRequestId, Long customerUserId, String reason) {
+        if (customerUserId == null) {
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Vui lòng đăng nhập.");
+        }
+        PreLockInfo preLock = runInTx(readOnlyTxTemplate, () -> {
+            RefundRequest lookup = refundRequestRepository.findById(refundRequestId)
+                    .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Không tìm thấy yêu cầu hoàn tiền."));
+            return new PreLockInfo(lookup.getBooking().getBookingId());
+        });
+        return runInTx(txTemplate, () -> withdrawByCustomerTx(refundRequestId, preLock.bookingId(), customerUserId, reason));
+    }
+
+    private Long withdrawByCustomerTx(Long refundRequestId, Long bookingId, Long customerUserId, String reason) {
+        Booking booking = bookingRepository.findByIdForUpdate(bookingId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "BOOKING_NOT_FOUND", "Booking not found."));
+        RefundRequest req = refundRequestRepository.findByIdForUpdate(refundRequestId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Không tìm thấy yêu cầu hoàn tiền."));
+        List<RefundRequestItem> items = refundRequestItemRepository.findByRefundRequestIdForUpdate(refundRequestId);
+        List<Ticket> allTickets = ticketRepository.findByBookingIdForUpdate(booking.getBookingId());
+        Map<Long, Ticket> lockedTicketMap = new HashMap<>();
+        for (Ticket t : allTickets) {
+            lockedTicketMap.put(t.getTicketId(), t);
+        }
+
+        User customer = userRepository.findById(customerUserId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "User not found."));
+
+        boolean ownsById = req.getCustomerUser() != null && customerUserId.equals(req.getCustomerUser().getUserId());
+        boolean ownsByBooking = booking.getUser() != null && customerUserId.equals(booking.getUser().getUserId());
+        boolean ownsByEmail = req.getCustomerUser() == null && customer.getEmail() != null
+                && req.getPurchaseEmail() != null
+                && customer.getEmail().trim().equalsIgnoreCase(req.getPurchaseEmail().trim());
+        if (!ownsById && !ownsByBooking && !ownsByEmail) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "REFUND_ACCESS_DENIED",
+                    "Bạn không có quyền rút yêu cầu hoàn tiền của khách hàng khác.");
+        }
+
+        String prevStatus = upper(req.getRequestStatus());
+        String payoutStatus = upper(req.getPayoutStatus());
+        String workflowStatus = upper(req.getWorkflowStatus());
+        if (!REVIEWABLE_STATUSES.contains(prevStatus)
+                || (!"NOT_REQUIRED".equals(payoutStatus) && !payoutStatus.isBlank())
+                || Set.of("APPROVED", "AWAITING_PAYOUT_APPROVAL", "PAYOUT_APPROVED", "PROCESSING", "UNKNOWN", "SUCCESS", "SUCCEEDED", "REJECTED", "CANCELLED").contains(workflowStatus)
+                || (payoutRepository != null && payoutRepository.findByActiveRequestLock(req.getId()).isPresent())) {
+            throw new BusinessException(HttpStatus.CONFLICT, "REFUND_WITHDRAW_NOT_ALLOWED",
+                    "Không thể rút yêu cầu hoàn tiền ở trạng thái hiện tại (" + req.getRequestStatus() + " / " + req.getPayoutStatus() + ").");
+        }
+
+        String note = (reason != null && !reason.isBlank())
+                ? reason.trim()
+                : "Khách hàng chủ động rút yêu cầu hoàn tiền trước khi phê duyệt/chi trả.";
+
+        revertProvisionalApprovalAndVoucher(
+                booking, req, items, allTickets, lockedTicketMap,
+                "CANCELLED", false, customer.getUserId(), note);
+        if (refundLimitService != null) {
+            refundLimitService.releaseReservationsOnFailureCancelOrReject(req.getId(), "Customer withdrew request: " + note);
+        }
+        req.setRequestStatus("CANCELLED");
+        req.setPayoutStatus("CANCELLED");
+        req.setWorkflowStatus("CANCELLED");
+        req.setDecisionNote(note);
+        refundRequestItemRepository.saveAll(items);
+        refundRequestRepository.save(req);
+        appendHistory(req, null, customer, "CUSTOMER_WITHDREW", prevStatus, "CANCELLED", note);
+        recordAudit(req, customer, "REFUND_WITHDRAWN_BY_CUSTOMER");
+        return req.getId();
     }
 
     private static String toJson(Map<String, ?> map) {

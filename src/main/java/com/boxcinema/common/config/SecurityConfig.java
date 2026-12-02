@@ -208,7 +208,7 @@ public class SecurityConfig {
                         .requestMatchers("/admin/**", "/api/admin/**").hasRole("ADMIN")
                         .requestMatchers("/manager/**", "/api/manager/**").hasAnyRole("MANAGER", "ADMIN")
                         .requestMatchers("/staff/**", "/api/staff/**").hasAnyRole("STAFF", "MANAGER", "ADMIN")
-                        .requestMatchers("/booking/**", "/my-tickets/**")
+                        .requestMatchers("/booking/**", "/my-tickets/**", "/my-refunds/**")
                         .access(authenticatedNotStaff)
                         .requestMatchers(
                                 "/profile",
@@ -232,7 +232,7 @@ public class SecurityConfig {
                         .loginProcessingUrl("/login")
                         .usernameParameter("username")
                         .passwordParameter("password")
-                        .successHandler(authenticationSuccessHandler(sessionManagementService, activityLogServiceProvider))
+                        .successHandler(authenticationSuccessHandler(sessionManagementService, activityLogServiceProvider, userRepository))
                         .failureHandler(authenticationFailureHandler())
                         .permitAll())
                 .logout(logout -> logout
@@ -252,12 +252,13 @@ public class SecurityConfig {
 
     @Bean
     public AuthenticationSuccessHandler authenticationSuccessHandler() {
-        return authenticationSuccessHandler(null, null);
+        return authenticationSuccessHandler(null, null, null);
     }
 
     private AuthenticationSuccessHandler authenticationSuccessHandler(
             SessionManagementService sessionManagementService,
-            ObjectProvider<UserActivityLogService> activityLogServiceProvider) {
+            ObjectProvider<UserActivityLogService> activityLogServiceProvider,
+            UserRepository userRepository) {
         SavedRequestAwareAuthenticationSuccessHandler delegate = new SavedRequestAwareAuthenticationSuccessHandler();
         delegate.setDefaultTargetUrl("/");
 
@@ -267,6 +268,11 @@ public class SecurityConfig {
                 session.setAttribute("currentUser", details.getUserSummary());
                 session.setAttribute("BOX_REAUTH_USER_ID", details.getUserSummary().getUserId());
                 session.setAttribute("BOX_REAUTH_VERIFIED_AT_MS", System.currentTimeMillis());
+                if (userRepository != null && details.getUserSummary() != null && details.getUserSummary().getUserId() != null) {
+                    try {
+                        userRepository.updateLastLoginAt(details.getUserSummary().getUserId(), java.time.LocalDateTime.now());
+                    } catch (Exception ignored) {}
+                }
                 if (sessionManagementService != null && details.getUserSummary() != null) {
                     sessionManagementService.registerSession(
                             details.getUserSummary().getUserId(),

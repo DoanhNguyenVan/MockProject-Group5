@@ -58,10 +58,15 @@ public class RefundRequestDetailDto {
     private String limitOverrideReason;
     private LocalDateTime limitOverrideAt;
     private String decisionNote;
+    private String internalNote;
     private Long reviewedById;
     private String reviewedByName;
     private String reviewedByRole;
     private LocalDateTime reviewedAt;
+    private LocalDateTime rejectedAt;
+    private LocalDateTime appealDeadlineAt;
+    private boolean appealEligible;
+    private boolean appealWindowExpired;
     private Long payoutDecidedById;
     private String payoutDecidedByName;
     private LocalDateTime payoutDecidedAt;
@@ -70,8 +75,43 @@ public class RefundRequestDetailDto {
     private List<String> payoutEligibilityErrors = new ArrayList<>();
     private String payoutDisplayStage;
     private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
+    private String movieTitle;
+    private LocalDateTime showtimeStartAt;
+    private String roomName;
+    private List<String> seatLabels = new ArrayList<>();
+    private String bookingVoucherCode;
+    private BigDecimal bookingDiscountAmount;
+    private Long previouslyRefundedCashVnd;
+    private Long maxRefundableCashVnd;
+    private Long originalSettledAmountVnd;
+    private Long activeReservationsCashVnd;
+    private Long remainingRefundableBeforeCurrentVnd;
+    private Long remainingRefundableAfterCurrentVnd;
+    private Long currentPayoutAmountVnd;
+    private String emailDeliveryStatus;
+    private LocalDateTime latestEmailSentAt;
+    private String latestEmailError;
+    private String slaStatus;
+    private Long customerUserId;
+    private String customerAccountStatus;
+    private Long customerRelatedRefundCount;
+    private String bookingStatus;
+    private String bookingPaymentStatus;
+    private String ticketCheckInSummary;
+    private Integer fnbOrderCount;
+    private String nextPayoutReference;
+    private boolean withdrawable;
+    private boolean hasActiveManager;
+    private String assignedManagerNames;
+    private String currentOperationalOwner;
+    private boolean adminTakeoverActive;
+    private String adminTakeoverByName;
+    private LocalDateTime adminTakeoverAt;
+    private String adminTakeoverReason;
     private OriginalPaymentDto originalPayment;
     private List<RefundItemDto> items = new ArrayList<>();
+    private List<EvidenceFileDto> evidenceFiles = new ArrayList<>();
     private List<CommunicationDto> communications = new ArrayList<>();
     private List<ApprovalHistoryDto> history = new ArrayList<>();
     private PayoutSummaryDto latestPayout;
@@ -121,6 +161,11 @@ public class RefundRequestDetailDto {
         private BigDecimal approvedVoucherAmount;
         private String itemStatus;
         private String decisionReason;
+        private Integer previouslyCompensatedQuantity;
+        private BigDecimal previouslyRefundedCashAmount;
+        private BigDecimal activeReservedCashAmount;
+        private BigDecimal remainingRefundableCashAmount;
+        private String fulfillmentStatus;
 
         public Long getId() { return id; }
         public void setId(Long id) { this.id = id; }
@@ -154,6 +199,47 @@ public class RefundRequestDetailDto {
         public void setItemStatus(String itemStatus) { this.itemStatus = itemStatus; }
         public String getDecisionReason() { return decisionReason; }
         public void setDecisionReason(String decisionReason) { this.decisionReason = decisionReason; }
+        public Integer getPreviouslyCompensatedQuantity() { return previouslyCompensatedQuantity; }
+        public void setPreviouslyCompensatedQuantity(Integer previouslyCompensatedQuantity) { this.previouslyCompensatedQuantity = previouslyCompensatedQuantity; }
+        public BigDecimal getPreviouslyRefundedCashAmount() { return previouslyRefundedCashAmount; }
+        public void setPreviouslyRefundedCashAmount(BigDecimal previouslyRefundedCashAmount) { this.previouslyRefundedCashAmount = previouslyRefundedCashAmount; }
+        public BigDecimal getActiveReservedCashAmount() { return activeReservedCashAmount; }
+        public void setActiveReservedCashAmount(BigDecimal activeReservedCashAmount) { this.activeReservedCashAmount = activeReservedCashAmount; }
+        public BigDecimal getRemainingRefundableCashAmount() { return remainingRefundableCashAmount; }
+        public void setRemainingRefundableCashAmount(BigDecimal remainingRefundableCashAmount) { this.remainingRefundableCashAmount = remainingRefundableCashAmount; }
+        public String getFulfillmentStatus() { return fulfillmentStatus; }
+        public void setFulfillmentStatus(String fulfillmentStatus) { this.fulfillmentStatus = fulfillmentStatus; }
+    }
+
+    public static class EvidenceFileDto {
+        private Long id;
+        private String fileName;
+        private String contentType;
+        private Long fileSizeBytes;
+        private String uploadedByEmail;
+        private LocalDateTime uploadedAt;
+        private String category;
+        private String scanStatus;
+        private String url;
+
+        public Long getId() { return id; }
+        public void setId(Long id) { this.id = id; }
+        public String getFileName() { return fileName; }
+        public void setFileName(String fileName) { this.fileName = fileName; }
+        public String getContentType() { return contentType; }
+        public void setContentType(String contentType) { this.contentType = contentType; }
+        public Long getFileSizeBytes() { return fileSizeBytes; }
+        public void setFileSizeBytes(Long fileSizeBytes) { this.fileSizeBytes = fileSizeBytes; }
+        public String getUploadedByEmail() { return uploadedByEmail; }
+        public void setUploadedByEmail(String uploadedByEmail) { this.uploadedByEmail = uploadedByEmail; }
+        public LocalDateTime getUploadedAt() { return uploadedAt; }
+        public void setUploadedAt(LocalDateTime uploadedAt) { this.uploadedAt = uploadedAt; }
+        public String getCategory() { return category; }
+        public void setCategory(String category) { this.category = category; }
+        public String getScanStatus() { return scanStatus; }
+        public void setScanStatus(String scanStatus) { this.scanStatus = scanStatus; }
+        public String getUrl() { return url; }
+        public void setUrl(String url) { this.url = url; }
     }
 
     public static class CommunicationDto {
@@ -442,4 +528,85 @@ public class RefundRequestDetailDto {
     public void setRecoveryVoucher(VoucherSummaryDto recoveryVoucher) { this.recoveryVoucher = recoveryVoucher; }
     public List<IncidentResponseDto> getRelatedIncidents() { return relatedIncidents; }
     public void setRelatedIncidents(List<IncidentResponseDto> relatedIncidents) { this.relatedIncidents = relatedIncidents; }
+
+    public String getInternalNote() { return internalNote; }
+    public void setInternalNote(String internalNote) { this.internalNote = internalNote; }
+    public LocalDateTime getRejectedAt() { return rejectedAt; }
+    public void setRejectedAt(LocalDateTime rejectedAt) { this.rejectedAt = rejectedAt; }
+    public LocalDateTime getAppealDeadlineAt() { return appealDeadlineAt; }
+    public void setAppealDeadlineAt(LocalDateTime appealDeadlineAt) { this.appealDeadlineAt = appealDeadlineAt; }
+    public boolean isAppealEligible() { return appealEligible; }
+    public void setAppealEligible(boolean appealEligible) { this.appealEligible = appealEligible; }
+    public boolean isAppealWindowExpired() { return appealWindowExpired; }
+    public void setAppealWindowExpired(boolean appealWindowExpired) { this.appealWindowExpired = appealWindowExpired; }
+    public LocalDateTime getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
+    public String getMovieTitle() { return movieTitle; }
+    public void setMovieTitle(String movieTitle) { this.movieTitle = movieTitle; }
+    public LocalDateTime getShowtimeStartAt() { return showtimeStartAt; }
+    public void setShowtimeStartAt(LocalDateTime showtimeStartAt) { this.showtimeStartAt = showtimeStartAt; }
+    public String getRoomName() { return roomName; }
+    public void setRoomName(String roomName) { this.roomName = roomName; }
+    public List<String> getSeatLabels() { return seatLabels; }
+    public void setSeatLabels(List<String> seatLabels) { this.seatLabels = seatLabels; }
+    public String getBookingVoucherCode() { return bookingVoucherCode; }
+    public void setBookingVoucherCode(String bookingVoucherCode) { this.bookingVoucherCode = bookingVoucherCode; }
+    public BigDecimal getBookingDiscountAmount() { return bookingDiscountAmount; }
+    public void setBookingDiscountAmount(BigDecimal bookingDiscountAmount) { this.bookingDiscountAmount = bookingDiscountAmount; }
+    public Long getPreviouslyRefundedCashVnd() { return previouslyRefundedCashVnd; }
+    public void setPreviouslyRefundedCashVnd(Long previouslyRefundedCashVnd) { this.previouslyRefundedCashVnd = previouslyRefundedCashVnd; }
+    public Long getMaxRefundableCashVnd() { return maxRefundableCashVnd; }
+    public void setMaxRefundableCashVnd(Long maxRefundableCashVnd) { this.maxRefundableCashVnd = maxRefundableCashVnd; }
+    public Long getOriginalSettledAmountVnd() { return originalSettledAmountVnd; }
+    public void setOriginalSettledAmountVnd(Long originalSettledAmountVnd) { this.originalSettledAmountVnd = originalSettledAmountVnd; }
+    public Long getActiveReservationsCashVnd() { return activeReservationsCashVnd; }
+    public void setActiveReservationsCashVnd(Long activeReservationsCashVnd) { this.activeReservationsCashVnd = activeReservationsCashVnd; }
+    public Long getRemainingRefundableBeforeCurrentVnd() { return remainingRefundableBeforeCurrentVnd; }
+    public void setRemainingRefundableBeforeCurrentVnd(Long remainingRefundableBeforeCurrentVnd) { this.remainingRefundableBeforeCurrentVnd = remainingRefundableBeforeCurrentVnd; }
+    public Long getRemainingRefundableAfterCurrentVnd() { return remainingRefundableAfterCurrentVnd; }
+    public void setRemainingRefundableAfterCurrentVnd(Long remainingRefundableAfterCurrentVnd) { this.remainingRefundableAfterCurrentVnd = remainingRefundableAfterCurrentVnd; }
+    public Long getCurrentPayoutAmountVnd() { return currentPayoutAmountVnd; }
+    public void setCurrentPayoutAmountVnd(Long currentPayoutAmountVnd) { this.currentPayoutAmountVnd = currentPayoutAmountVnd; }
+    public String getEmailDeliveryStatus() { return emailDeliveryStatus; }
+    public void setEmailDeliveryStatus(String emailDeliveryStatus) { this.emailDeliveryStatus = emailDeliveryStatus; }
+    public LocalDateTime getLatestEmailSentAt() { return latestEmailSentAt; }
+    public void setLatestEmailSentAt(LocalDateTime latestEmailSentAt) { this.latestEmailSentAt = latestEmailSentAt; }
+    public String getLatestEmailError() { return latestEmailError; }
+    public void setLatestEmailError(String latestEmailError) { this.latestEmailError = latestEmailError; }
+    public String getSlaStatus() { return slaStatus; }
+    public void setSlaStatus(String slaStatus) { this.slaStatus = slaStatus; }
+    public Long getCustomerUserId() { return customerUserId; }
+    public void setCustomerUserId(Long customerUserId) { this.customerUserId = customerUserId; }
+    public String getCustomerAccountStatus() { return customerAccountStatus; }
+    public void setCustomerAccountStatus(String customerAccountStatus) { this.customerAccountStatus = customerAccountStatus; }
+    public Long getCustomerRelatedRefundCount() { return customerRelatedRefundCount; }
+    public void setCustomerRelatedRefundCount(Long customerRelatedRefundCount) { this.customerRelatedRefundCount = customerRelatedRefundCount; }
+    public String getBookingStatus() { return bookingStatus; }
+    public void setBookingStatus(String bookingStatus) { this.bookingStatus = bookingStatus; }
+    public String getBookingPaymentStatus() { return bookingPaymentStatus; }
+    public void setBookingPaymentStatus(String bookingPaymentStatus) { this.bookingPaymentStatus = bookingPaymentStatus; }
+    public String getTicketCheckInSummary() { return ticketCheckInSummary; }
+    public void setTicketCheckInSummary(String ticketCheckInSummary) { this.ticketCheckInSummary = ticketCheckInSummary; }
+    public Integer getFnbOrderCount() { return fnbOrderCount; }
+    public void setFnbOrderCount(Integer fnbOrderCount) { this.fnbOrderCount = fnbOrderCount; }
+    public List<EvidenceFileDto> getEvidenceFiles() { return evidenceFiles; }
+    public void setEvidenceFiles(List<EvidenceFileDto> evidenceFiles) { this.evidenceFiles = evidenceFiles; }
+    public String getNextPayoutReference() { return nextPayoutReference; }
+    public void setNextPayoutReference(String nextPayoutReference) { this.nextPayoutReference = nextPayoutReference; }
+    public boolean isWithdrawable() { return withdrawable; }
+    public void setWithdrawable(boolean withdrawable) { this.withdrawable = withdrawable; }
+    public boolean isHasActiveManager() { return hasActiveManager; }
+    public void setHasActiveManager(boolean hasActiveManager) { this.hasActiveManager = hasActiveManager; }
+    public String getAssignedManagerNames() { return assignedManagerNames; }
+    public void setAssignedManagerNames(String assignedManagerNames) { this.assignedManagerNames = assignedManagerNames; }
+    public String getCurrentOperationalOwner() { return currentOperationalOwner; }
+    public void setCurrentOperationalOwner(String currentOperationalOwner) { this.currentOperationalOwner = currentOperationalOwner; }
+    public boolean isAdminTakeoverActive() { return adminTakeoverActive; }
+    public void setAdminTakeoverActive(boolean adminTakeoverActive) { this.adminTakeoverActive = adminTakeoverActive; }
+    public String getAdminTakeoverByName() { return adminTakeoverByName; }
+    public void setAdminTakeoverByName(String adminTakeoverByName) { this.adminTakeoverByName = adminTakeoverByName; }
+    public LocalDateTime getAdminTakeoverAt() { return adminTakeoverAt; }
+    public void setAdminTakeoverAt(LocalDateTime adminTakeoverAt) { this.adminTakeoverAt = adminTakeoverAt; }
+    public String getAdminTakeoverReason() { return adminTakeoverReason; }
+    public void setAdminTakeoverReason(String adminTakeoverReason) { this.adminTakeoverReason = adminTakeoverReason; }
 }

@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
   <link rel="stylesheet" href="/css/main.css" th:href="@{/css/main.css}">
   <link rel="stylesheet" href="/css/admin.css?v=5.5" th:href="@{/css/admin.css(v='5.5')}">
+  <link rel="stylesheet" href="/css/refund-ui.css?v=1.0" th:href="@{/css/refund-ui.css(v='1.0')}">
   <style>
     html, body.admin-page {
       background: var(--box-bg-primary);
@@ -249,6 +250,26 @@
       <a href="/admin/accounts" th:href="@{/admin/accounts}" th:attr="aria-current=${activeSection == 'accounts' ? 'page' : null}">
         <span aria-hidden="true">♙</span>
         <span>Accounts &amp; roles</span>
+      </a>
+      <a href="/admin/managers" th:href="@{/admin/managers}" th:attr="aria-current=${activeSection == 'managers' ? 'page' : null}">
+        <span aria-hidden="true">❖</span>
+        <span>Manager Governance</span>
+      </a>
+      <a href="/admin/manager-assignments" th:href="@{/admin/manager-assignments}" th:attr="aria-current=${activeSection == 'manager-assignments' ? 'page' : null}">
+        <span aria-hidden="true">⇄</span>
+        <span>Cinema Assignments</span>
+      </a>
+      <a href="/admin/replacement-operations" th:href="@{/admin/replacement-operations}" th:attr="aria-current=${activeSection == 'replacement-operations' ? 'page' : null}">
+        <span aria-hidden="true">◈</span>
+        <span>Replacement Ops</span>
+      </a>
+      <a href="/admin/manager-monitoring" th:href="@{/admin/manager-monitoring}" th:attr="aria-current=${activeSection == 'manager-monitoring' ? 'page' : null}">
+        <span aria-hidden="true">◎</span>
+        <span>Manager Monitoring</span>
+      </a>
+      <a href="/admin/anomaly-alerts" th:href="@{/admin/anomaly-alerts}" th:attr="aria-current=${activeSection == 'anomaly-alerts' ? 'page' : null}">
+        <span aria-hidden="true">⚑</span>
+        <span>Anomaly Alerts</span>
       </a>
       <a href="/admin/reports" th:href="@{/admin/reports}" th:attr="aria-current=${activeSection == 'reports' ? 'page' : null}">
         <span aria-hidden="true">↗</span>

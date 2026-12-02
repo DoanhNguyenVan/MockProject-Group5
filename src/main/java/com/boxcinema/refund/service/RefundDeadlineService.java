@@ -29,6 +29,8 @@ public class RefundDeadlineService {
     public static final String BASIS_NORMAL_72H = "NORMAL_72H";
     public static final String BASIS_LATE_INCIDENT = "LATE_INCIDENT";
     public static final String BASIS_NO_SHOWTIME_72H = "NO_SHOWTIME_72H";
+    public static final String BASIS_FNB_UNAVAILABLE_IMMEDIATE = "FNB_UNAVAILABLE_IMMEDIATE";
+    public static final String BASIS_FNB_COMPLAINT_WINDOW = "FNB_COMPLAINT_WINDOW";
 
     private volatile Clock clock;
 
@@ -161,6 +163,46 @@ public class RefundDeadlineService {
                 normalDeadline,
                 BASIS_NORMAL_72H,
                 exceeded,
+                false,
+                false);
+    }
+
+    /**
+     * Section 6.8 F&B Time Rules:
+     * - Paid-but-unavailable items are eligible immediately once confirmed (never postponed/blocked by ticket show-end).
+     * - Delivered wrong/missing/faulty items follow the configured F&B complaint window (default 24h) from fulfillment.
+     */
+    public DeadlineEvaluation evaluateForFnb(Booking booking,
+                                             IncidentReport incident,
+                                             boolean paidButUnavailable,
+                                             int complaintWindowHours,
+                                             LocalDateTime fulfilledAt,
+                                             LocalDateTime referenceNow) {
+        LocalDateTime evalTime = referenceNow != null ? referenceNow : now();
+        LocalDateTime showEnd = resolveShowtimeEndAt(booking);
+        if (paidButUnavailable) {
+            return new DeadlineEvaluation(
+                    showEnd,
+                    incident != null ? incident.getCustomerNotifiedAt() : null,
+                    evalTime,
+                    evalTime.plusDays(30),
+                    BASIS_FNB_UNAVAILABLE_IMMEDIATE,
+                    false,
+                    false,
+                    false);
+        }
+        int safeHours = Math.max(1, complaintWindowHours);
+        LocalDateTime anchor = fulfilledAt != null
+                ? fulfilledAt
+                : (booking != null && booking.getConfirmedAt() != null ? booking.getConfirmedAt() : evalTime);
+        LocalDateTime deadline = anchor.plusHours(safeHours);
+        return new DeadlineEvaluation(
+                showEnd,
+                incident != null ? incident.getCustomerNotifiedAt() : null,
+                evalTime,
+                deadline,
+                BASIS_FNB_COMPLAINT_WINDOW,
+                evalTime.isAfter(deadline),
                 false,
                 false);
     }

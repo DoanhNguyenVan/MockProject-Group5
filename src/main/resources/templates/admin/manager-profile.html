@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{admin/fragments/admin-shell :: head('BOX Cinema — Manager Profile')}"></head>
+<body class="bg-dark text-light">
+  <meta name="_csrf" th:content="${_csrf.token}" />
+  <meta name="_csrf_header" th:content="${_csrf.headerName}" />
+
+  <div class="admin-shell">
+    <aside th:replace="~{admin/fragments/admin-shell :: sidebar(${adminSection != null ? adminSection : 'managers'})}"></aside>
+
+    <section class="admin-content">
+      <header th:replace="~{admin/fragments/admin-shell :: topbar('Manager Governance', 'Manager Profile & Audit View', '/admin/managers')}"></header>
+
+      <div id="managerProfileApp"
+           class="admin-content-body container-fluid py-3"
+           th:attr="data-manager-id=${managerId}">
+
+        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+          <div>
+            <a href="/admin/managers" class="btn btn-sm btn-outline-light">&larr; Back to Manager Directory</a>
+          </div>
+          <div class="d-flex gap-2 flex-wrap">
+            <a id="btnProfileMonitoringLink" href="/admin/manager-monitoring" class="btn btn-sm btn-outline-info">Open Activity Monitoring</a>
+            <button id="btnProfileAssignChange" type="button" class="btn btn-sm btn-primary">Assign / Change Cinema</button>
+            <button id="btnProfileSuspendReactivate" type="button" class="btn btn-sm btn-warning text-dark fw-semibold">Suspend / Reactivate</button>
+          </div>
+        </div>
+
+        <div id="profileFlash" class="alert d-none py-2 small mb-3"></div>
+
+        <!-- Section A: Personal & Account Information -->
+        <div id="profileSectionA" class="card bg-dark border-secondary p-3 mb-3" data-profile-section="account">
+          <h5 class="text-white mb-2">Section A — Personal &amp; Account Information</h5>
+          <div id="profileAccountDetails" class="row g-2 small"></div>
+        </div>
+
+        <!-- Section B: Cinema Assignments -->
+        <div id="profileSectionB" class="card bg-dark border-secondary p-3 mb-3" data-profile-section="assignments">
+          <h5 class="text-white mb-2">Section B — Cinema Assignments &amp; History</h5>
+          <div class="table-responsive">
+            <table class="table table-dark table-sm table-bordered align-middle mb-0">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Cinema</th>
+                  <th>Status</th>
+                  <th>Start</th>
+                  <th>End</th>
+                  <th>Assigned / Revoked By</th>
+                  <th>Reason</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="profileAssignmentsBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Section C: Operational Performance -->
+        <div id="profileSectionC" class="card bg-dark border-secondary p-3 mb-3" data-profile-section="performance">
+          <h5 class="text-white mb-2">Section C — Operational Performance</h5>
+          <div id="profilePerformanceGrid" class="row g-2 small"></div>
+        </div>
+
+        <!-- Section D: Financial Activity -->
+        <div id="profileSectionD" class="card bg-dark border-secondary p-3 mb-3" data-profile-section="financial">
+          <h5 class="text-white mb-2">Section D — Financial Activity &amp; PayOS Payout References</h5>
+          <div id="profileFinancialSummary" class="row g-2 small mb-3"></div>
+          <div class="table-responsive">
+            <table class="table table-dark table-sm table-bordered align-middle mb-0">
+              <thead>
+                <tr>
+                  <th>Reference ID</th>
+                  <th>Request Code</th>
+                  <th>Amount (VND)</th>
+                  <th>Payout Status</th>
+                  <th>Transaction State</th>
+                  <th>Created At</th>
+                </tr>
+              </thead>
+              <tbody id="profilePayoutRefsBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Section E: Activity, Handovers & Anomaly Alerts -->
+        <div id="profileSectionE" class="card bg-dark border-secondary p-3 mb-3" data-profile-section="audit-alerts">
+          <h5 class="text-white mb-2">Section E — Handovers, Audit Logs &amp; Anomaly Alerts</h5>
+          <h6 class="text-info small mt-2">Related Anomaly Alerts</h6>
+          <div class="table-responsive mb-3">
+            <table class="table table-dark table-sm table-bordered align-middle mb-0">
+              <thead><tr><th>Code</th><th>Type / Severity</th><th>Title</th><th>Status</th><th>Detected At</th></tr></thead>
+              <tbody id="profileAlertsBody"></tbody>
+            </table>
+          </div>
+          <h6 class="text-info small mt-2">Handover History</h6>
+          <div class="table-responsive mb-3">
+            <table class="table table-dark table-sm table-bordered align-middle mb-0">
+              <thead><tr><th>Code</th><th>Timestamp</th><th>Cinema</th><th>Type</th><th>Reason</th></tr></thead>
+              <tbody id="profileHandoversBody"></tbody>
+            </table>
+          </div>
+          <h6 class="text-info small mt-2">Recent Audit Logs</h6>
+          <div class="table-responsive">
+            <table class="table table-dark table-sm table-bordered align-middle mb-0">
+              <thead><tr><th>ID</th><th>Entity / Event</th><th>Actor Role</th><th>Timestamp</th><th>Details</th></tr></thead>
+              <tbody id="profileAuditLogsBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Profile Modals (Suspend/Reactivate & Assign/Revoke) -->
+        <div id="profileActionModal" class="d-none" role="dialog" aria-modal="true" style="position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:1060;padding:48px 16px;">
+          <div class="card bg-dark border-warning mx-auto p-4" style="max-width:560px;">
+            <h5 id="profileModalTitle" class="text-warning mb-2">Administrative Action</h5>
+            <div id="profileModalDesc" class="small text-secondary mb-2"></div>
+            <div id="profileModalCinemaWrap" class="mb-2 d-none">
+              <label class="form-label small text-light">Select Cinema to Assign</label>
+              <select id="profileModalCinemaSelect" class="form-select form-select-sm bg-black text-light border-secondary"></select>
+              <div class="form-check mt-2">
+                <input id="profileModalReplaceCheck" type="checkbox" class="form-check-input">
+                <label for="profileModalReplaceCheck" class="form-check-label small text-warning">Replace current cinema manager (if any) and create handover record</label>
+              </div>
+            </div>
+            <label class="form-label small text-light">Reason (required &ge; 5 characters)</label>
+            <textarea id="profileModalReason" class="form-control form-control-sm bg-black text-light border-secondary mb-3" rows="3"></textarea>
+            <div id="profileModalError" class="alert alert-danger py-2 small d-none"></div>
+            <div class="d-flex justify-content-end gap-2">
+              <button id="btnProfileModalCancel" type="button" class="btn btn-sm btn-outline-secondary">Cancel</button>
+              <button id="btnProfileModalConfirm" type="button" class="btn btn-sm btn-warning fw-semibold text-dark">Confirm</button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="/js/modules/admin-managers.js?v=1.0" th:src="@{/js/modules/admin-managers.js(v='1.0')}"></script>
+</body>
+</html>

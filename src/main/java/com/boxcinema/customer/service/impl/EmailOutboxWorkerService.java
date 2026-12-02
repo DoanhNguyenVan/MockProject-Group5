@@ -256,6 +256,7 @@ public class EmailOutboxWorkerService {
         for (EmailOutbox row : rows) {
             row.setStatus("PROCESSING");
             row.setLastError(leaseMarker);
+            row.setLastAttemptAt(LocalDateTime.now());
         }
         emailOutboxRepository.saveAllAndFlush(rows);
         return rows.stream().map(EmailOutbox::getId).toList();
@@ -352,8 +353,10 @@ public class EmailOutboxWorkerService {
     private Void markSentTx(Long outboxId) {
         EmailOutbox outbox = emailOutboxRepository.findById(outboxId).orElse(null);
         if (outbox != null) {
+            LocalDateTime now = LocalDateTime.now();
             outbox.setStatus("SENT");
-            outbox.setSentAt(LocalDateTime.now());
+            outbox.setSentAt(now);
+            outbox.setLastAttemptAt(now);
             outbox.setLastError(null);
             emailOutboxRepository.save(outbox);
         }
@@ -366,6 +369,7 @@ public class EmailOutboxWorkerService {
             int retries = outbox.getRetryCount() + 1;
             outbox.setRetryCount(retries);
             outbox.setStatus(retries >= MAX_RETRIES ? "FAILED" : "RETRYING");
+            outbox.setLastAttemptAt(LocalDateTime.now());
             outbox.setLastError(errorMsg);
             emailOutboxRepository.save(outbox);
         }

@@ -16,6 +16,8 @@ All mutating endpoints enforce Spring Security session authentication (or verifi
 | `PUT /api/refunds/public/{refundCode}/bank-account` | Public / Customer (Owner before business approval) | Standard | `RefundBankUpdateRequestDto`: `purchaseEmail`, `savedBankAccountId` or `(toBin, toAccountNumber, confirmAccountNumber, accountHolderName, bankNote)` | `200 OK` (`RefundRequestDetailDto`): updates encrypted bank account while `bankAccountEditable == true` (locked once business-approved). |
 | `POST /api/refunds/public/{idOrCode}/appeals` (alias `/{idOrCode}/appeal`) | Public / Customer (Owner of `REJECTED` refund) | `5 / customer / 10m` and `15 / IP / 1h` (`429` + `Retry-After`) | `RefundAppealSubmitRequestDto`: `{ "purchaseEmail": "...", "appealReason": "...", "evidenceUrl": "..." }` | `201 Created` (`RefundAppealResponseDto`): creates a separate appeal in `APPEAL_SUBMITTED` with `active_appeal_lock = refund_request_id` (`409 APPEAL_ALREADY_OPEN` if one is already open; `409 APPEAL_ONLY_ALLOWED_WHEN_REJECTED` if refund is not `REJECTED`). |
 | `GET /api/refunds/public/{idOrCode}/appeals` (alias `/{idOrCode}/appeal`) | Public / Customer (Owner) | Standard | `?email=...` | `200 OK` (`List<RefundAppealResponseDto>`): lists appeal records and `AppealHistoryItemDto` timeline for the customer's refund request. |
+| `GET /api/refunds/public/my-appeals/{appealCode}` | Customer (Authenticated Owner) | Standard | Path `@PathVariable appealCode` | `200 OK` (`RefundAppealResponseDto`): returns single customer appeal detail with original rejection reason, evidence, and timeline (never leaks `internalNote`; `403` cross-customer). |
+| `POST /api/refunds/public/my-refunds/{requestCode}/withdraw` | Customer (Authenticated Owner) | Standard | `{ "reason": "..." }` | `200 OK` (`RefundRequestDetailDto`): customer withdraws eligible refund before business approval/payout (`CANCELLED`); blocked (`409 REFUND_WITHDRAW_NOT_ALLOWED`) once approved or payout started. |
 | `POST /api/refunds/public/evidence-upload` | Public / Customer | `15 / customer / 10m` and `30 / IP / 1h` | `multipart/form-data` (`file`) | `200 OK` (`{ "url": "/api/refunds/evidence/{storageName}" }`): validates extension, MIME, magic bytes, and deep content scan (`EvidenceMalwareScanner`). |
 | `GET /api/refunds/public/evidence/{filename}` | **Authenticated Only** (`SecurityConfig`) | Standard | Path `@PathVariable filename` | `200 OK` (`Resource`): delegates to `EvidenceStorageService.authorizeAndLoadEvidence` (`401` if unauthenticated, `403` if unauthorized or `QUARANTINED`). |
 
@@ -53,7 +55,8 @@ All `/api/manager/**` endpoints require `@PreAuthorize("hasAnyRole('MANAGER', 'A
 
 | HTTP Method & Path | Request Payload / Query Params | Response & Behavior |
 |---|---|---|
-| `GET /api/manager/refunds` | `status`, `payoutStatus`, `reasonCategory`, `minAmount`, `maxAmount`, `fromDate`, `toDate`, `search`, `page`, `size` | `200 OK` (`Page<RefundRequestDetailDto>`): lists refund requests for Manager's assigned cinema only. |
+| `GET /api/manager/refunds/overview` | None | `200 OK`: returns exact 7 branch overview counters (`newRequests`, `underVerification`, `waitingCustomerInfo`, `approvedPendingPayout`, `payoutProcessing`, `newAppeals`, `completedRefunds`). |
+| `GET /api/manager/refunds` | `status`, `payoutStatus`, `reasonCategory`, `itemCategory` (`TICKET`/`FOOD`/`COMBO`), `hasIncident` (`true`/`false`), `minAmount`, `maxAmount`, `fromDate`, `toDate`, `search`, `page`, `size` | `200 OK` (`Page<RefundRequestDetailDto>`): lists refund requests for Manager's assigned cinema only. |
 | `GET /api/manager/refunds/{id}` | `@PathVariable id` | `200 OK` (`RefundRequestDetailDto`): returns full detail for Manager's assigned cinema (`403` cross-cinema). |
 | `POST /api/manager/refunds/{id}/review` | `RefundReviewRequestDto`: `action` (`START_VERIFICATION`, `MARK_VERIFIED`, `REQUEST_MORE_INFO`, `DECIDE_ITEMS`, `ESCALATE_TO_ADMIN`, `MARK_INELIGIBLE`, `CANCEL`), `note`, `itemDecisions[{itemId, decision, approvedQuantity, reason}]` | `200 OK` (`RefundRequestDetailDto`): executes Stage 1 business approval. On `DECIDE_ITEMS` with approved cash > 0, enforces `RefundDeadlineService` (`409 REFUND_DEADLINE_EXCEEDED` unless Admin exception) and `RefundLimitService.reserveOnApproval` (`500k` per request, `2M` Manager/day, `5M` Cinema/day, `10M` Incident cumulative -> `409 LIMIT_EXCEEDED_ESCALATION_REQUIRED` if any limit is exceeded by >= 1 VND). Freezes immutable recipient bank snapshot and transitions to `APPROVED` (`AWAITING_PAYOUT_APPROVAL`). |
 | `POST /api/manager/refunds/{id}/retry-voucher` | `@PathVariable id` | `200 OK` (`RefundRequestDetailDto`): retries recovery voucher issuance if `voucherStatus == FAILED`. |
@@ -80,7 +83,10 @@ All `/api/admin/**` endpoints require `@PreAuthorize("hasRole('ADMIN')")`.
 | HTTP Method & Path | Request Payload / Query Params | Response & Behavior |
 |---|---|---|
 | `GET /api/admin/cinemas` | None | `200 OK` (`List<CinemaDto>`): lists all cinema branches for system-wide filtering. |
-| `GET /api/admin/refunds` | `cinemaId`, `status`, `payoutStatus`, `reasonCategory`, `verifier`, `minAmount`, `maxAmount`, `fromDate`, `toDate`, `search`, `page`, `size` | `200 OK` (`Page<RefundRequestDetailDto>`): system-wide multi-criteria refund listing. |
+| `GET /api/admin/refunds/overview` | None | `200 OK`: returns exact 9 system KPIs (`totalRequests`, `totalRequestedAmountVnd`, `totalApprovedAmountVnd`, `pendingPayoutAmountVnd`, `processingPayoutCount`, `completedRefundCount`, `failedOrUnknownPayoutCount`, `newAppealCount`, `cinemasWithoutActiveManagerCount`) + per-Cinema authority/financial breakdown (`cinemaReports`). |
+| `GET /api/admin/refunds/replacement-queue` | `page`, `size` | `200 OK` (`Page<RefundRequestDetailDto>`): lists pending/recoverable refund requests exclusively for Cinemas with no active assigned Manager. |
+| `POST /api/admin/refunds/{id}/take-over` | `{ "reason": "..." }` (>= 5 chars) | `200 OK`: Admin explicitly confirms replacement-operator takeover for a managerless Cinema, persisting `ADMIN_TAKEOVER_CONFIRMED` in `refund_audit_logs` (`409 ADMIN_TAKEOVER_REQUIRED` blocks replacement mutations beforehand; `403 MANAGER_OWNS_CINEMA_OPERATIONS` if an active Manager exists). |
+| `GET /api/admin/refunds` | `cinemaId`, `status`, `payoutStatus`, `reasonCategory`, `itemCategory`, `hasIncident`, `verifier`, `minAmount`, `maxAmount`, `fromDate`, `toDate`, `search`, `page`, `size` | `200 OK` (`Page<RefundRequestDetailDto>`): system-wide multi-criteria refund listing. |
 | `GET /api/admin/refunds/payout-queue` | `cinemaId`, `reasonCategory`, `verifier`, `minAmount`, `maxAmount`, `fromDate`, `toDate`, `search`, `page`, `size` | `200 OK` (`Page<RefundRequestDetailDto>`): lists business-approved refunds awaiting Stage 2 Admin payout confirmation. |
 | `GET /api/admin/refunds/{id}` | `@PathVariable id` | `200 OK` (`RefundRequestDetailDto`): system-wide refund detail. |
 | `POST /api/admin/refunds/{id}/review` | `RefundReviewRequestDto` (includes `limitOverrideApproved`, `limitOverrideReason`, `deadlineExceptionApproved`, `deadlineExceptionReason`) | `200 OK` (`RefundRequestDetailDto`): Admin business review with optional audited Limit Override (`refund_limit_overrides`) and Deadline Exception (`deadline_exception_by`/`deadline_exception_reason`). |
@@ -110,6 +116,12 @@ All `/api/admin/**` endpoints require `@PreAuthorize("hasRole('ADMIN')")`.
 ---
 
 ## 2. Role & Cinema Authorization Matrix
+
+> **[Updated 2026-12-01 — Final Business Rule Update: Full Manager Authority per Cinema]**
+> - `MANAGER` (`role=MANAGER`, `cinemaId`, `accountStatus=ACTIVE`) owns the **complete** operational refund, appeal, incident, and PayOS payout execution lifecycle for assigned Cinema(s), strictly isolated (`403 CROSS_CINEMA_OPERATION_FORBIDDEN`) from other Cinemas.
+> - The 4 former internal approval thresholds (`500,000 VND / refund`, `2,000,000 VND / Manager / day`, `5,000,000 VND / Cinema / day`, `10,000,000 VND / Incident`) are disabled (`app.refund.internal-approval-limits-enabled=false`) and do not block Manager approvals or payouts. Real financial safeguards (settled payment cap, source wallet balance, `SENDER_PAYS`/`NO_FEE` 100% receipt policy, idempotency, `active_request_lock`, `UNKNOWN` reconciliation) remain strictly enforced.
+> - `ADMIN` has system-wide monitoring/audit/config access, and takes direct operational/payout action **only** as Replacement Operator when a Cinema has no active assigned Manager (audited via `ADMIN_REPLACEMENT_OPERATOR_ACTION`; blocked with `403 MANAGER_OWNS_CINEMA_OPERATIONS` when an active Manager is assigned).
+> - Manager payout endpoints exposed at `/api/manager/refunds/payout-queue`, `/api/manager/refunds/{id}/payout/{preview,assess-fee,approve,reject,hold-for-reverify}`, `/api/manager/refunds/{id}/{retry-payout,deadline-exception,audit-logs}`, `/api/manager/payouts/**`, and `/api/manager/authority-status`; Admin cinema authority overview exposed at `/api/admin/refunds/cinema-authority-overview`.
 
 | Capability / Operation | Unauthenticated Guest | Authenticated `CUSTOMER` | `STAFF` (Assigned `cinemaId`) | `MANAGER` (Assigned `cinemaId`) | `ADMIN` (System-Wide) |
 |---|---|---|---|---|---|
@@ -295,3 +307,80 @@ BOX Cinema enforces an invariant policy: **the customer must receive 100% of the
   - Aligned with official `vn.payos:payos-lib-java:2.0.2` (`CryptoServiceImpl.createSignatureFromObj`).
 - **No Sandbox & No Documented Payout Webhook**:
   - PayOS does not provide a public sandbox for Payout (`api-merchant.payos.vn` is production), and official PayOS docs only document webhooks for Collection (`payment-requests`), not Payout. Consequently, BOX Cinema relies on active polling reconciliation (`POST /api/admin/payouts/{txId}/reconcile` -> `GET /v1/payouts/{id}` logged in `payout_reconciliation_logs`) while keeping `POST /api/payos/payout-webhook` signature-verified (`x-signature`) as an opportunistic listener.
+
+---
+
+## 8. Admin Manager Governance, Cinema Assignment, Handover & Anomaly Monitoring (Stage 10)
+
+### 8.1 Admin Governance Page Routes (`AdminManagerPageController`, `@PreAuthorize("hasRole('ADMIN')")`)
+- `GET /admin/managers` — Manager Governance Workspace (Directory tab, 8 summary KPIs, filters & 11-column table).
+- `GET /admin/managers/{id}` — 5-section Manager Profile (`account`, `assignments`, `performance`, `financial`, `auditAndAlerts`).
+- `GET /admin/manager-assignments` — Cinema Assignment Matrix & Safe Handover History tab.
+- `GET /admin/replacement-operations` — Replacement Operations Queue for Managerless Cinemas.
+- `GET /admin/manager-monitoring` — Activity Monitoring & Clickable Drill-down (`refunds`, `payouts`, `appeals`, `incidents`, `handovers`).
+- `GET /admin/anomaly-alerts` — Signal-Only Operational Anomaly Alerts tab.
+
+### 8.2 Admin Governance REST API (`AdminManagerApiController`, `/api/admin/managers/**`, `@PreAuthorize("hasRole('ADMIN')")`)
+- `GET /api/admin/managers/summary` — 8 real governance counters (`totalManagers`, `activeManagers`, `suspendedManagers`, `unassignedManagers`, `cinemasWithoutActiveManager`, `managersWithPendingRefunds`, `managersWithUnresolvedPayoutIssues`, `managersWithOpenAlerts`) + `totalOpenAlerts`.
+- `GET /api/admin/managers` — Paginated Manager Directory supporting `search`, `cinemaId`, `accountStatus`, `assignmentStatus`, `pendingIssuesOnly`.
+- `POST /api/admin/managers` — Create a Manager account (optionally assigning an unassigned Cinema immediately; returns `201 Created`).
+- `GET /api/admin/managers/{id}` — Full 5-section Manager Profile (`account`, `assignments`, `performance`, `financial`, `auditAndAlerts`).
+- `GET /api/admin/managers/cinemas` (`/assignments`) — Per-cinema assignment status, current operational owner, workload snapshot, historical assignments, and eligible active Managers.
+- `GET /api/admin/managers/handover-preview?cinemaId=...` — Live 9-category workload count and `preservedPayoutReferences` (`PROCESSING`/`UNKNOWN` PayOS `referenceId`s) prior to assignment/handover.
+- `POST /api/admin/managers/assign` — Assign an active Manager to a Cinema (blocks with `409 CINEMA_ALREADY_HAS_ACTIVE_MANAGER` if active Manager exists and `replaceExisting=false`).
+- `POST /api/admin/managers/change` — Atomically replace outgoing Manager, end prior assignment, invalidate outgoing sessions, preserve all historical audit logs & in-flight `referenceId`s, persist `manager_handovers` (`MANAGER_CHANGE`), notify & enqueue deduplicated emails.
+- `POST /api/admin/managers/assignments/{assignmentId}/revoke` — Revoke an active Cinema assignment with mandatory reason (`ASSIGNMENT_REVOKED`), placing Cinema in Managerless / Replacement state.
+- `POST /api/admin/managers/{id}/suspend` — Suspend Manager account, invalidate sessions immediately, end active Cinema assignment cleanly, record `MANAGER_SUSPENDED` handover, and alert Admins if Cinema has no remaining active Manager.
+- `POST /api/admin/managers/{id}/reactivate` — Restore `ACTIVE` status and clear any stale `cinema_id` if that Cinema already has another active Manager (`clearedStaleAssignment`).
+- `GET /api/admin/managers/handovers` — Handover audit history (`cinemaId`, `managerId` filters).
+- `GET /api/admin/managers/replacement-cinemas` — Managerless Cinemas needing Replacement Operations with `adminTakeoverActive` status.
+- `POST /api/admin/managers/replacement-cinemas/{cinemaId}/take-over` — Confirm Admin Replacement Takeover (`ADMIN_TAKEOVER_CONFIRMED` audit + `ADMIN_TAKEOVER` handover); superseded cleanly whenever a Manager subsequently returns to that Cinema.
+- `GET /api/admin/managers/monitoring` — Filtered Activity Monitoring (`managerId`, `cinemaId`, `fromDate`, `toDate`, `refundState`, `appealState`, `payoutState`) returning summary KPIs and drill-down records with direct target URLs.
+- `GET /api/admin/managers/alerts`, `POST /api/admin/managers/alerts/scan`, `POST /api/admin/managers/alerts/{alertId}/resolve` — Signal-only anomaly detection & resolution (`UNAUTHORIZED_ACCESS_ATTEMPT`, `REFUND_EXCEEDS_SETTLED`, `SELF_RELATED_ACTIVITY`, `REPEATED_FAILED_OR_UNKNOWN_PAYOUT`, `DUPLICATE_PAYOUT_REFERENCE`, `DUPLICATE_REFUND_ATTEMPT`, `REPEATED_ASSIGNMENT_CHANGES`, `UNUSUAL_MANAGER_REFUND_SPIKE`, `UNUSUAL_BENEFICIARY_CHANGE`). Never auto-revokes Manager authority, never re-introduces legacy limits, and never auto-approves payouts.
+
+---
+
+## 9. F&B Compensation, Voucher Restoration Timing, Staff Accountability & Immutable Ledger (Stage 11)
+
+### 9.1 Voucher Restoration Timing & Scope (`RefundService`, `VoucherRecoveryService`, `PayOsPayoutService`)
+- If `approvedCashTotal > 0`, `RefundService.reviewRefundRequest` leaves `voucherStatus = "PENDING"` and does **not** issue a recovery voucher at Stage 1 business approval (`VoucherRecoveryService` rejects premature generation with `409 CASH_PAYOUT_NOT_COMPLETED`).
+- Once `PayOsPayoutService` transitions a payout to terminal `SUCCEEDED` (via synchronous `POST /v1/payouts`, polling reconciliation, or verified webhook), `triggerDeferredVoucherRecoveryIfEligible` invokes `VoucherRecoveryService.generateRecoveryVoucher` in `REQUIRES_NEW`, inheriting `oldPromo.getApplicableScope()` and `cinema`, recording `VOUCHER_RESTORATION` in `refund_financial_ledger`, and notifying the Customer (`VOUCHER_RESTORED`).
+- Pure voucher-only refunds (`approvedCashTotal == 0`) continue to restore the voucher immediately upon approval.
+
+### 9.2 F&B Compensation & Voluntary Substitute APIs (`FnbCompensationService`)
+- **Staff (`@PreAuthorize("hasAnyRole('STAFF','MANAGER','ADMIN')")`, `StaffFnbCompensationApiController`):** `GET /api/staff/fnb-compensation`, `POST /api/staff/fnb-compensation/report` (`PAID_BUT_UNAVAILABLE`, `WRONG_ITEM_DELIVERED`, `MISSING_ITEM`, `FAULTY_PRODUCT_QUALITY`, `COMBO_COMPONENT_ISSUE`; auto-creates linked `IncidentReport` on `foodSafetyAlert=true`).
+- **Customer (`PublicRefundApiController`):** `GET /api/refunds/public/my-fnb-cases`, `POST /api/refunds/public/fnb-compensation/{caseId}/decision` (`acceptSubstitute` boolean; IDOR-protected to booking owner).
+- **Manager / Replacement Admin (`ManagerFnbCompensationApiController`):** `GET /api/manager/fnb-compensation`, `POST /api/manager/fnb-compensation/{caseId}/verify`, `/reject` (strictly blocked with `409 MANDATORY_REFUND_UNAVAILABLE_ITEM` on paid-but-unavailable items without Customer substitute acceptance), `/offer-substitute`, `/schedule-replacement`, `/confirm-replacement` (atomically increments `replacementAcceptedQuantity` and logs `REPLACEMENT_OR_REDELIVERY`), and `/trigger-refund` (enforces `409 DUPLICATE_COMPENSATION_FORBIDDEN` after replacement unless documented exception is provided; bypasses ticket show-end deadline via `RefundDeadlineService.BASIS_FNB_UNAVAILABLE_IMMEDIATE`).
+- **Admin Policy (`AdminRefundApiController`):** `GET/PUT /api/admin/refunds/fnb-policy` (`FNB_COMPLAINT_WINDOW_HOURS`, default `24`), `GET /api/admin/fnb-compensation`.
+
+### 9.3 Staff Error Accountability & Conflict-of-Interest (`IncidentService`, `StaffIncidentApiController`, `ManagerFnbCompensationApiController`)
+- `POST /api/manager/incidents/{id}/request-explanation` (sets `WAITING_FOR_INFORMATION`, notifies staff).
+- `POST /api/staff/incidents/{id}/explanation` (records explanation + evidence, transitions to `UNDER_REVIEW`, notifies Branch Managers; Staff remains `403` on verify/conclude).
+- `POST /api/manager/incidents/{id}/conclude` (supports `causeClassification` across all 6 causes and statuses `VERIFIED`, `UNCONFIRMED`, `INSUFFICIENT_EVIDENCE`, `RESOLVED`, `CLOSED`, keeping HR accountability non-blocking for Customer refunds).
+- **Conflict-of-Interest Guard:** Any Manager implicated on an Incident (`reportedByStaff` or `implicatedStaffUserId`) is blocked (`403 CONFLICT_OF_INTEREST_FORBIDDEN` / `SELF_VERIFICATION_FORBIDDEN`), logged as `CONFLICT_OF_INTEREST_REROUTED`, and routed to independent Cinema Managers / Admins.
+
+### 9.4 Immutable Append-Only Financial Ledger (`RefundFinancialLedgerService`)
+- Table `refund_financial_ledger` stores idempotent append-only entries for `REFUND_RESERVATION`, `REFUND_APPROVAL`, `PAYOUT_SUCCEEDED`, `PAYOUT_FAILED`, `VOUCHER_RESTORATION`, and `REPLACEMENT_OR_REDELIVERY`.
+- Query APIs: `GET /api/manager/refunds/ledger` (branch-scoped) and `GET /api/admin/refunds/ledger` (system-wide).
+
+---
+
+## 10. Mass Incident, Screening Cancellation & Controlled Bulk Refund Workflow (Stage 12)
+
+### 10.1 Page Routes (`ManagerPageController`, `@PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")`)
+- `GET /manager/incidents/screening-cancellation` — Screening Cancellation Incident Creation, Multi-Showtime Picker, Live Impact Preview & 7-Tab Incident Monitoring Dashboard.
+- `GET /manager/refunds/bulk` — Controlled Bulk Refund Processing Console (8 filters, 10-column table, Batch Validate/Approve/Email-Retry/Payout/CSV actions).
+
+### 10.2 Manager & Replacement Admin Mass Incident & Bulk APIs (`ManagerMassIncidentApiController`, `/api/manager/**`)
+- `GET /api/manager/mass-incidents/showtimes?cinemaId=...` — Lists showtimes scoped strictly to Cinema authority (`403 CROSS_CINEMA_OPERATION_FORBIDDEN` for unassigned Cinemas).
+- `POST /api/manager/mass-incidents/preview-impact` — Computes live Impact Preview (affected showtimes, settled paid bookings, customers, tickets, F&B Case A/B/C counts, excluded unpaid/already-refunded bookings, cash/voucher/waste estimates) without mutating DB.
+- `POST /api/manager/mass-incidents/screening-cancellations` — Authorized Manager (assigned Cinema) or Replacement Admin ONLY (`STAFF` blocked `403`; Admin blocked `403 MANAGER_OWNS_CINEMA_OPERATIONS` when Cinema has active Manager). Confirms `SHOWTIME_CANCELLED`/`UNABLE_TO_SCREEN` Incident, marks selected showtimes `CANCELLED`, handles F&B Cases A/B/C, dispatches individualized Vietnamese `EmailOutbox` notices + in-app notifications, optionally generates per-booking `RefundRequest`s, and records `MASS_INCIDENT_CONFIRMED` audit.
+- `GET /api/manager/mass-incidents?cinemaId=...` & `GET /api/manager/mass-incidents/{incidentId}/dashboard` — Full KPI header + 7-tab monitoring data (Overview, Affected Customers & Bookings, Ticket Refunds, F&B Refunds, Email & Notification Delivery, Payout Results, Audit History).
+- `POST /api/manager/mass-incidents/{incidentId}/generate-refunds` — Idempotent refund case generation serialized by Incident lock (`409` duplicate prevention).
+- `POST /api/manager/mass-incidents/{incidentId}/retry-failed-emails` — Re-queues ONLY `FAILED`/`RETRYING` `email_outbox` rows for `incidentId` to `PENDING` without duplicating `SENT` emails.
+- `GET /api/manager/refunds/bulk`, `POST /api/manager/refunds/bulk/validate`, `POST /api/manager/refunds/bulk/approve` (independent `REQUIRES_NEW` per-item approval skipping invalid items cleanly), `GET /api/manager/refunds/bulk/export` (sanitized RFC-4180 CSV with masked bank only).
+- `POST /api/manager/refunds/payout/batch-preview` & `POST /api/manager/refunds/payout/batch-approve` — Controlled independent per-request PayOS Batch Payout with shared-beneficiary guard, `UNKNOWN` non-resubmission, and deferred post-`SUCCEEDED` voucher recovery.
+
+### 10.3 Admin Global Read & Replacement Routes (`AdminMassIncidentApiController`, `/api/admin/**`, `@PreAuthorize("hasRole('ADMIN')")`)
+- `GET /api/admin/mass-incidents`, `GET /api/admin/mass-incidents/{incidentId}/dashboard`, `GET /api/admin/refunds/bulk` — Global read monitoring across all Cinemas.
+- `POST /api/admin/mass-incidents/screening-cancellations`, `POST /api/admin/mass-incidents/{incidentId}/retry-failed-emails` — Enforces `403 MANAGER_OWNS_CINEMA_OPERATIONS` when Cinema has an active Manager; permitted after explicit Admin Replacement Takeover (`POST /api/admin/managers/replacement-cinemas/{cinemaId}/take-over`) on managerless Cinemas.

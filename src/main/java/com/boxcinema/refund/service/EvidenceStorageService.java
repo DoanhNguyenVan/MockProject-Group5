@@ -53,12 +53,13 @@ public class EvidenceStorageService {
     private static final int DEFAULT_MAX_FILES_PER_REQUEST = 5;
     private static final long DEFAULT_MAX_TOTAL_SIZE_BYTES = 15L * 1024L * 1024L;
 
-    private static final Set<String> ALLOWED_EXTENSIONS = Set.of("jpg", "jpeg", "png", "webp");
+    private static final Set<String> ALLOWED_EXTENSIONS = Set.of("jpg", "jpeg", "png", "webp", "pdf");
     private static final Map<String, String> CONTENT_TYPE_TO_EXT = Map.of(
             "image/jpeg", "jpg",
             "image/jpg", "jpg",
             "image/png", "png",
-            "image/webp", "webp"
+            "image/webp", "webp",
+            "application/pdf", "pdf"
     );
     private static final ObjectMapper JSON_MAPPER = new ObjectMapper();
 
@@ -217,7 +218,7 @@ public class EvidenceStorageService {
         }
         String extFromMime = CONTENT_TYPE_TO_EXT.get(contentType);
         if (extFromMime == null || !ALLOWED_EXTENSIONS.contains(ext)) {
-            throw new IllegalArgumentException("Only JPG, PNG, or WEBP image files are allowed.");
+            throw new IllegalArgumentException("Only JPG, PNG, WEBP, or PDF files are allowed.");
         }
 
         byte[] bytes;
@@ -227,15 +228,15 @@ public class EvidenceStorageService {
             throw new IllegalStateException("Failed to read uploaded evidence file.", e);
         }
         if (bytes.length == 0) {
-            throw new IllegalArgumentException("Evidence image file cannot be empty.");
+            throw new IllegalArgumentException("Evidence file cannot be empty.");
         }
         if (bytes.length > effectiveMaxFile) {
-            throw new IllegalArgumentException("Evidence image exceeds 5 MB limit.");
+            throw new IllegalArgumentException("Evidence file exceeds 5 MB limit.");
         }
 
         String detectedExt = detectImageExtensionByMagicBytes(bytes);
         if (detectedExt == null) {
-            throw new IllegalArgumentException("Invalid image file signature. Only authentic JPG, PNG, or WEBP images are allowed.");
+            throw new IllegalArgumentException("Invalid file signature. Only authentic JPG, PNG, WEBP, or PDF files are allowed.");
         }
         if (!detectedExt.equals(extFromMime) || !normalizeExt(ext).equals(detectedExt)) {
             throw new IllegalArgumentException("File content signature does not match declared image MIME type or extension.");
@@ -644,7 +645,7 @@ public class EvidenceStorageService {
         int firstDot = trimmed.indexOf('.');
         int lastDot = trimmed.lastIndexOf('.');
         if (firstDot < 0) {
-            throw new IllegalArgumentException("Evidence filename must have a valid image extension (.jpg, .jpeg, .png, .webp).");
+            throw new IllegalArgumentException("Evidence filename must have a valid extension (.jpg, .jpeg, .png, .webp, .pdf).");
         }
         if (firstDot != lastDot) {
             throw new IllegalArgumentException("Double or multiple file extensions are forbidden.");
@@ -676,7 +677,7 @@ public class EvidenceStorageService {
         if (s.startsWith("/api/refunds/evidence/")) {
             return s.substring("/api/refunds/evidence/".length());
         }
-        if (s.matches("^[a-fA-F0-9\\-]+\\.(jpg|jpeg|png|webp)$")) {
+        if (s.matches("^[a-fA-F0-9\\-]+\\.(jpg|jpeg|png|webp|pdf)$")) {
             return s;
         }
         return null;
@@ -882,6 +883,11 @@ public class EvidenceStorageService {
                 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F'
                 && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P') {
             return "webp";
+        }
+        // PDF: %PDF-
+        if (b.length >= 5
+                && b[0] == '%' && b[1] == 'P' && b[2] == 'D' && b[3] == 'F' && b[4] == '-') {
+            return "pdf";
         }
         return null;
     }

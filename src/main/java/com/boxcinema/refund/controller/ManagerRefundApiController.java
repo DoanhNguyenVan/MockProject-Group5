@@ -36,9 +36,21 @@ public class ManagerRefundApiController {
     @Autowired(required = false)
     private com.boxcinema.refund.service.PayOsPayoutService payOsPayoutService;
 
+    @Autowired(required = false)
+    private com.boxcinema.refund.service.CinemaRefundAuthorityService cinemaRefundAuthorityService;
+
+    @Autowired(required = false)
+    private com.boxcinema.refund.service.LivePayoutGate livePayoutGate;
+
     public ManagerRefundApiController(RefundService refundService, IncidentService incidentService) {
         this.refundService = refundService;
         this.incidentService = incidentService;
+    }
+
+    @GetMapping("/refunds/overview")
+    public ResponseEntity<Map<String, Object>> getManagerOverview() {
+        Long userId = SecurityContextUtils.resolveCurrentUserId();
+        return ResponseEntity.ok(refundService.getManagerRefundOverview(userId));
     }
 
     @GetMapping("/refunds")
@@ -46,6 +58,12 @@ public class ManagerRefundApiController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String payoutStatus,
             @RequestParam(required = false) String reasonCategory,
+            @RequestParam(required = false) String itemCategory,
+            @RequestParam(required = false) Boolean hasIncident,
+            @RequestParam(required = false) String refundMethod,
+            @RequestParam(required = false) String appealStatus,
+            @RequestParam(required = false) String sortBy,
+            @RequestParam(required = false) String sortDir,
             @RequestParam(required = false) BigDecimal minAmount,
             @RequestParam(required = false) BigDecimal maxAmount,
             @RequestParam(required = false) String fromDate,
@@ -57,7 +75,57 @@ public class ManagerRefundApiController {
         return ResponseEntity.ok(refundService.listRefundRequestsFiltered(
                 null, status, payoutStatus, reasonCategory, null,
                 minAmount, maxAmount, RefundService.parseDateTimeBound(fromDate, false), RefundService.parseDateTimeBound(toDate, true),
-                search, page, size, userId));
+                itemCategory, hasIncident, refundMethod, appealStatus, sortBy, sortDir, search, page, size, userId));
+    }
+
+    @GetMapping(value = "/refunds/export.csv", produces = "text/csv;charset=UTF-8")
+    public ResponseEntity<String> exportBranchRefundsCsv(
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String payoutStatus,
+            @RequestParam(required = false) String reasonCategory,
+            @RequestParam(required = false) String itemCategory,
+            @RequestParam(required = false) Boolean hasIncident,
+            @RequestParam(required = false) String refundMethod,
+            @RequestParam(required = false) String appealStatus,
+            @RequestParam(required = false) String sortBy,
+            @RequestParam(required = false) String sortDir,
+            @RequestParam(required = false) BigDecimal minAmount,
+            @RequestParam(required = false) BigDecimal maxAmount,
+            @RequestParam(required = false) String fromDate,
+            @RequestParam(required = false) String toDate,
+            @RequestParam(required = false) String search) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId();
+        String csv = refundService.exportRefundsCsv(
+                null, status, payoutStatus, reasonCategory, null,
+                minAmount, maxAmount, RefundService.parseDateTimeBound(fromDate, false), RefundService.parseDateTimeBound(toDate, true),
+                itemCategory, hasIncident, refundMethod, appealStatus, sortBy, sortDir, search, userId);
+        return ResponseEntity.ok()
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"branch-refunds-export.csv\"")
+                .body(csv);
+    }
+
+    @GetMapping("/refunds/{id}/customer-profile")
+    public ResponseEntity<Map<String, Object>> getRefundCustomerProfile(@PathVariable Long id) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId();
+        return ResponseEntity.ok(refundService.getCustomerProfileContextForRefund(id, userId));
+    }
+
+    @GetMapping("/refunds/{id}/booking-details")
+    public ResponseEntity<Map<String, Object>> getRefundBookingDetails(@PathVariable Long id) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId();
+        return ResponseEntity.ok(refundService.getBookingDetailsContextForRefund(id, userId));
+    }
+
+    @GetMapping("/refunds/{id}/activity")
+    public ResponseEntity<List<Map<String, Object>>> getRefundActivityTimeline(
+            @PathVariable Long id,
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String fromDate,
+            @RequestParam(required = false) String toDate) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId();
+        return ResponseEntity.ok(refundService.getActivityTimelineForRefund(
+                id, category, search, RefundService.parseDateTimeBound(fromDate, false), RefundService.parseDateTimeBound(toDate, true), userId));
     }
 
     @GetMapping("/refunds/{id}")
@@ -74,8 +142,87 @@ public class ManagerRefundApiController {
         return ResponseEntity.ok(refundService.reviewRefundRequest(id, request, userId));
     }
 
+    @GetMapping("/authority-status")
+    public ResponseEntity<Map<String, Object>> getAuthorityStatus() {
+        Long userId = SecurityContextUtils.resolveCurrentUserId();
+        return ResponseEntity.ok(cinemaRefundAuthorityService != null
+                ? cinemaRefundAuthorityService.getActorAuthorityStatus(userId)
+                : Map.of("fullOperationalAuthority", true, "internalApprovalLimitsEnabled", false));
+    }
+
+    @GetMapping("/refunds/payout-queue")
+    public ResponseEntity<Page<RefundRequestDetailDto>> listPayoutQueue(
+            @RequestParam(required = false) String reasonCategory,
+            @RequestParam(required = false) BigDecimal minAmount,
+            @RequestParam(required = false) BigDecimal maxAmount,
+            @RequestParam(required = false) String fromDate,
+            @RequestParam(required = false) String toDate,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId();
+        return ResponseEntity.ok(refundService.listAdminPayoutQueue(
+                null, reasonCategory, null, minAmount, maxAmount,
+                RefundService.parseDateTimeBound(fromDate, false), RefundService.parseDateTimeBound(toDate, true),
+                search, page, size, userId));
+    }
+
+    @GetMapping("/refunds/{id}/payout/preview")
+    public ResponseEntity<BatchPayoutPreviewDto> previewSinglePayout(@PathVariable Long id) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId();
+        return ResponseEntity.ok(refundService.previewBatchPayout(List.of(id), userId));
+    }
+
+    @PostMapping("/refunds/{id}/payout/assess-fee")
+    public ResponseEntity<com.boxcinema.refund.provider.PayoutFeeAssessment> assessSinglePayoutFee(@PathVariable Long id) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId();
+        return ResponseEntity.ok(refundService.assessSinglePayoutFeePreflight(id, userId));
+    }
+
+    @PostMapping("/refunds/{id}/payout/approve")
+    public ResponseEntity<RefundRequestDetailDto> approveSinglePayout(
+            @PathVariable Long id,
+            @RequestBody(required = false) PayoutDecisionRequestDto request) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId();
+        if (livePayoutGate != null && payOsPayoutService != null && payOsPayoutService.isAdminLiveGateEnforced()
+                && !livePayoutGate.hasAnyDispatchAuthorization(id)) {
+            throw new com.boxcinema.common.exception.BusinessException(HttpStatus.CONFLICT, "LIVE_CONFIRMATION_REQUIRED",
+                    "Live payout requires the live confirmation step before dispatch.");
+        }
+        String note = request != null ? request.getNote() : null;
+        return ResponseEntity.ok(refundService.approveSinglePayout(id, note, null, null, userId));
+    }
+
+    @PostMapping("/refunds/{id}/payout/reject")
+    public ResponseEntity<RefundRequestDetailDto> rejectSinglePayout(
+            @PathVariable Long id,
+            @RequestBody(required = false) PayoutDecisionRequestDto request) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId();
+        String reason = request != null && request.getReason() != null && !request.getReason().isBlank()
+                ? request.getReason() : (request != null ? request.getNote() : null);
+        return ResponseEntity.ok(refundService.rejectSinglePayout(id, reason, userId));
+    }
+
+    @PostMapping("/refunds/{id}/payout/hold-for-reverify")
+    public ResponseEntity<RefundRequestDetailDto> holdForReverify(
+            @PathVariable Long id,
+            @RequestBody(required = false) PayoutDecisionRequestDto request) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId();
+        String reason = request != null && request.getReason() != null && !request.getReason().isBlank()
+                ? request.getReason() : (request != null ? request.getNote() : null);
+        return ResponseEntity.ok(refundService.holdPayoutForReverify(id, reason, userId));
+    }
+
+    @PostMapping("/refunds/{id}/deadline-exception")
+    public ResponseEntity<RefundRequestDetailDto> grantDeadlineException(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, String> body) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId();
+        String reason = body != null ? body.get("reason") : null;
+        return ResponseEntity.ok(refundService.grantDeadlineException(id, reason, userId));
+    }
+
     @PostMapping("/refunds/{id}/retry-payout")
-    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<RefundRequestDetailDto> retryPayout(@PathVariable Long id) {
         Long userId = SecurityContextUtils.resolveCurrentUserId();
         return ResponseEntity.ok(refundService.retryPayoutOnly(id, userId));
@@ -161,9 +308,21 @@ public class ManagerRefundApiController {
 
     @GetMapping("/refunds/appeals")
     public ResponseEntity<List<RefundAppealResponseDto>> listBranchAppeals(
-            @RequestParam(required = false) String status) {
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String fromDate,
+            @RequestParam(required = false) String toDate) {
         Long userId = SecurityContextUtils.resolveCurrentUserId();
-        return ResponseEntity.ok(refundAppealService.getAppealQueueForManagerOrAdmin(userId, null, status));
+        return ResponseEntity.ok(refundAppealService.getAppealQueueForManagerOrAdmin(
+                userId, null, status, search,
+                RefundService.parseDateTimeBound(fromDate, false),
+                RefundService.parseDateTimeBound(toDate, true)));
+    }
+
+    @GetMapping("/refunds/{id}/audit-logs")
+    public ResponseEntity<List<com.boxcinema.common.entity.RefundAuditLog>> getRefundAuditLogs(@PathVariable Long id) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId();
+        return ResponseEntity.ok(refundService.listAuditLogsForRefund(id, userId));
     }
 
     @GetMapping("/refunds/appeals/{appealId}")
@@ -186,12 +345,63 @@ public class ManagerRefundApiController {
         return ResponseEntity.ok(refundAppealService.decideAppeal(appealId, request, userId));
     }
 
+    @GetMapping("/payouts")
+    public ResponseEntity<Page<PayoutTransactionDetailDto>> listPayoutTransactions(
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String batchCode,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String fromDate,
+            @RequestParam(required = false) String toDate,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId();
+        return ResponseEntity.ok(refundService.listPayoutTransactions(
+                status, batchCode, search,
+                RefundService.parseDateTimeBound(fromDate, false),
+                RefundService.parseDateTimeBound(toDate, true),
+                page, size, userId));
+    }
+
     @GetMapping("/payouts/preflight-status")
     public ResponseEntity<Map<String, Object>> getPayoutPreflightStatus() {
         if (payOsPayoutService == null) {
             return ResponseEntity.ok(Map.of("livePayoutEnabled", false, "payoutMode", "LIVE"));
         }
         return ResponseEntity.ok(payOsPayoutService.getPayoutPreflightStatus());
+    }
+
+    @GetMapping("/payouts/account-balance")
+    public ResponseEntity<PayoutAccountBalanceDto> getPayoutAccountBalance() {
+        return ResponseEntity.ok(payOsPayoutService.fetchPayoutAccountBalance());
+    }
+
+    @GetMapping("/payouts/{txId}")
+    public ResponseEntity<PayoutTransactionDetailDto> getPayoutTransaction(@PathVariable Long txId) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId();
+        return ResponseEntity.ok(refundService.getPayoutTransactionDetail(txId, userId));
+    }
+
+    @GetMapping("/payouts/{txId}/reconciliation-logs")
+    public ResponseEntity<List<com.boxcinema.common.entity.PayoutReconciliationLog>> listPayoutReconciliationLogs(@PathVariable Long txId) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId();
+        refundService.getPayoutTransactionDetail(txId, userId);
+        return ResponseEntity.ok(payOsPayoutService.listReconciliationLogsForTx(txId));
+    }
+
+    @PostMapping("/payouts/{txId}/reconcile")
+    public ResponseEntity<PayoutTransactionDetailDto> reconcilePayoutTransaction(@PathVariable Long txId) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId();
+        return ResponseEntity.ok(refundService.reconcilePayoutTransaction(txId, userId));
+    }
+
+    @PostMapping("/payouts/{txId}/confirm-failed")
+    public ResponseEntity<PayoutTransactionDetailDto> confirmPayoutFailed(
+            @PathVariable Long txId,
+            @RequestBody(required = false) PayoutDecisionRequestDto request) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId();
+        String reason = request != null && request.getReason() != null && !request.getReason().isBlank()
+                ? request.getReason() : (request != null ? request.getNote() : null);
+        return ResponseEntity.ok(refundService.confirmPayoutFailed(txId, reason, userId));
     }
 
     @GetMapping("/staff-errors")

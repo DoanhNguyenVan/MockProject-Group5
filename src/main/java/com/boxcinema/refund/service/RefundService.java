@@ -16,7 +16,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -33,6 +35,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 @Service
 public class RefundService {
@@ -88,6 +91,18 @@ public class RefundService {
 
     @Autowired(required = false)
     private RefundAppealService refundAppealService;
+
+    @Autowired(required = false)
+    private RefundAppealRepository refundAppealRepository;
+
+    @Autowired(required = false)
+    private CinemaRefundAuthorityService cinemaRefundAuthorityService;
+
+    @Autowired(required = false)
+    private EmailOutboxRepository emailOutboxRepository;
+
+    @Autowired(required = false)
+    private RefundEvidenceFileRepository refundEvidenceFileRepository;
 
     public void setRefundDeadlineService(RefundDeadlineService refundDeadlineService) {
         this.refundDeadlineService = refundDeadlineService;
@@ -655,7 +670,9 @@ public class RefundService {
         refundRequest.setCreatedAt(submissionNow);
         refundRequest.setUpdatedAt(submissionNow);
         RefundDeadlineService.DeadlineEvaluation deadlineEval =
-                effectiveDeadlineService.evaluate(booking, refundRequest.getIncidentReport(), submissionNow);
+                "FNB_PAID_BUT_UNAVAILABLE".equalsIgnoreCase(req.getReasonCategory())
+                        ? effectiveDeadlineService.evaluateForFnb(booking, refundRequest.getIncidentReport(), true, 24, null, submissionNow)
+                        : effectiveDeadlineService.evaluate(booking, refundRequest.getIncidentReport(), submissionNow);
         refundRequest.setRefundDeadlineAt(deadlineEval.deadlineAt());
         refundRequest.setDeadlineBasis(deadlineEval.deadlineBasis());
         refundRequest.setDeadlineExceeded(deadlineEval.deadlineExceeded());
@@ -840,10 +857,127 @@ public class RefundService {
     }
 
     @Transactional(readOnly = true)
+    public List<RefundRequestDetailDto> listCustomerOwnRefunds(Long userId, boolean rejectedOnly) {
+        if (userId == null) {
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Vui lòng đăng nhập.");
+        }
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "User not found."));
+        Map<Long, RefundRequest> merged = new LinkedHashMap<>();
+        for (RefundRequest r : refundRequestRepository.findByCustomerUser_UserIdOrderByCreatedAtDesc(userId)) {
+            merged.put(r.getId(), r);
+        }
+        if (user.getEmail() != null && !user.getEmail().isBlank()) {
+            for (RefundRequest r : refundRequestRepository.findByPurchaseEmailIgnoreCaseOrderByCreatedAtDesc(user.getEmail().trim())) {
+                if (r.getCustomerUser() == null || userId.equals(r.getCustomerUser().getUserId())) {
+                    merged.putIfAbsent(r.getId(), r);
+                }
+            }
+        }
+        List<RefundRequestDetailDto> result = new ArrayList<>();
+        for (RefundRequest r : merged.values()) {
+            RefundRequestDetailDto dto = mapToDetailDto(r, false);
+            if (!rejectedOnly || dto.isAppealEligible()
+                    || "REJECTED".equalsIgnoreCase(dto.getWorkflowStatus())
+                    || Set.of("REJECTED", "PAYOUT_REJECTED", "INELIGIBLE").contains(dto.getRequestStatus())) {
+                result.add(dto);
+            }
+        }
+        return result;
+    }
+
+    @Transactional(readOnly = true)
+    public RefundRequestDetailDto getCustomerOwnRefundDetail(String requestCode, Long userId) {
+        if (userId == null) {
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Vui lòng đăng nhập.");
+        }
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "User not found."));
+        RefundRequest req = refundRequestRepository.findByRequestCodeIgnoreCase(requestCode != null ? requestCode.trim() : "")
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND",
+                        "Không tìm thấy yêu cầu hoàn tiền: " + requestCode));
+        boolean ownsById = req.getCustomerUser() != null && userId.equals(req.getCustomerUser().getUserId());
+        boolean ownsByBooking = req.getBooking() != null && req.getBooking().getUser() != null
+                && userId.equals(req.getBooking().getUser().getUserId());
+        boolean ownsByEmail = req.getCustomerUser() == null
+                && user.getEmail() != null && req.getPurchaseEmail() != null
+                && user.getEmail().trim().equalsIgnoreCase(req.getPurchaseEmail().trim());
+        if (!ownsById && !ownsByBooking && !ownsByEmail) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "REFUND_ACCESS_DENIED",
+                    "Bạn không có quyền xem yêu cầu hoàn tiền của khách hàng khác.");
+        }
+        return mapToDetailDto(req, false);
+    }
+
+    @Transactional(readOnly = true)
+    public List<RefundAppealResponseDto> listCustomerOwnAppeals(Long userId) {
+        if (userId == null) {
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Vui lòng đăng nhập.");
+        }
+        List<RefundRequestDetailDto> myRefunds = listCustomerOwnRefunds(userId, false);
+        List<RefundAppealResponseDto> all = new ArrayList<>();
+        if (refundAppealService != null) {
+            for (RefundRequestDetailDto r : myRefunds) {
+                all.addAll(refundAppealService.getAppealsForRefundRequest(r.getId(), userId, r.getPurchaseEmail()));
+            }
+        }
+        all.sort((a, b) -> {
+            LocalDateTime ta = a.getSubmittedAt();
+            LocalDateTime tb = b.getSubmittedAt();
+            if (ta == null && tb == null) return 0;
+            if (ta == null) return 1;
+            if (tb == null) return -1;
+            return tb.compareTo(ta);
+        });
+        return all;
+    }
+
+    @Transactional(readOnly = true)
+    public RefundAppealResponseDto getCustomerOwnAppealByCode(String appealCode, Long userId) {
+        if (refundAppealService == null) {
+            throw new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR, "APPEAL_SERVICE_UNAVAILABLE",
+                    "Refund appeal service is not configured.");
+        }
+        return refundAppealService.getCustomerOwnAppealByCode(appealCode, userId);
+    }
+
+    public RefundRequestDetailDto withdrawCustomerOwnRefund(String requestCode, Long userId, String reason) {
+        if (userId == null) {
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Vui lòng đăng nhập.");
+        }
+        String cleanCode = requestCode == null ? "" : requestCode.trim();
+        RefundRequest req = refundRequestRepository.findByRequestCodeIgnoreCase(cleanCode)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND",
+                        "Không tìm thấy yêu cầu hoàn tiền: " + cleanCode));
+        approvalTxService.withdrawByCustomer(req.getId(), userId, reason);
+        return getCustomerOwnRefundDetail(cleanCode, userId);
+    }
+
+    public static boolean isCustomerWithdrawable(RefundRequest req) {
+        if (req == null) return false;
+        String rs = req.getRequestStatus() != null ? req.getRequestStatus().trim().toUpperCase(Locale.ROOT) : "";
+        String ps = req.getPayoutStatus() != null ? req.getPayoutStatus().trim().toUpperCase(Locale.ROOT) : "NOT_REQUIRED";
+        String ws = req.getWorkflowStatus() != null ? req.getWorkflowStatus().trim().toUpperCase(Locale.ROOT) : "";
+        boolean reviewable = Set.of("PENDING_REVIEW", "UNDER_VERIFICATION", "MORE_INFO_REQUIRED", "VERIFIED", "ESCALATED_TO_ADMIN").contains(rs);
+        boolean noPayoutYet = "NOT_REQUIRED".equals(ps) || ps.isBlank();
+        boolean nonTerminalWorkflow = !Set.of(
+                "APPROVED", "AWAITING_PAYOUT_APPROVAL", "PAYOUT_APPROVED",
+                "PROCESSING", "UNKNOWN", "SUCCESS", "SUCCEEDED", "REJECTED", "CANCELLED"
+        ).contains(ws);
+        return reviewable && noPayoutYet && nonTerminalWorkflow;
+    }
+
+    @Transactional(readOnly = true)
+    public List<RefundAuditLog> listAuditLogsForRefund(Long refundRequestId, Long actorUserId) {
+        requireBranchAuthorizedActor(refundRequestId, actorUserId);
+        return auditLogRepository.findByRefundRequestIdOrderByCreatedAtDesc(refundRequestId);
+    }
+
+    @Transactional(readOnly = true)
     public RefundRequestDetailDto lookupPublicRefundStatus(String requestCode, String purchaseEmail, String clientIp) {
         enforcePublicRateLimit("status:" + (clientIp != null ? clientIp : "unknown"), 30, 60_000L);
         RefundRequest req = verifyPublicRefundAccess(requestCode, purchaseEmail);
-        return mapToDetailDto(req);
+        return mapToDetailDto(req, false);
     }
 
     @Transactional
@@ -1024,7 +1158,9 @@ public class RefundService {
     public RefundRequestDetailDto reviewRefundRequest(Long refundRequestId, RefundReviewRequestDto reviewDto, Long actorUserId) {
         RefundApprovalTxService.ReviewOutcome outcome = approvalTxService.applyReviewDecision(refundRequestId, reviewDto, actorUserId);
 
-        if (outcome.triggerVoucherRecovery()) {
+        // Section 4.5: Only issue recovery voucher immediately on business approval if cash payout == 0 (pure voucher restoration).
+        // When cash payout > 0, voucher restoration waits until PayOsPayoutService confirms terminal SUCCEEDED payout.
+        if (outcome.triggerVoucherRecovery() && !outcome.cashPayoutRequired()) {
             try {
                 voucherRecoveryService.generateRecoveryVoucher(refundRequestId, outcome.firstApprovedItemId(), actorUserId);
             } catch (Exception ex) {
@@ -1036,21 +1172,21 @@ public class RefundService {
         return getRefundDetailForStaffOrManager(refundRequestId, actorUserId);
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")
     public RefundRequestDetailDto grantDeadlineException(Long refundRequestId, String reason, Long adminUserId) {
         approvalTxService.grantDeadlineExceptionTx(refundRequestId, reason, adminUserId);
         return getRefundDetailForStaffOrManager(refundRequestId, adminUserId);
     }
 
     /**
-     * Stage 2 (Admin only): Single Refund Payout Approval & PayOS Dispatch.
+     * Stage 2 (Assigned Manager or Replacement Admin): Single Refund Payout Approval & PayOS Dispatch.
      */
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")
     public RefundRequestDetailDto approveSinglePayout(Long refundRequestId, String note, Long adminUserId) {
         return approveSinglePayout(refundRequestId, note, null, null, adminUserId);
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")
     public RefundRequestDetailDto approveSinglePayout(Long refundRequestId,
                                                       String note,
                                                       Boolean limitOverrideApproved,
@@ -1080,34 +1216,40 @@ public class RefundService {
     }
 
     /**
-     * Stage 2 (Admin only): Single Refund Payout Rejection with mandatory reason.
+     * Stage 2 (Assigned Manager or Replacement Admin): Single Refund Payout Rejection with mandatory reason.
      */
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")
     public RefundRequestDetailDto rejectSinglePayout(Long refundRequestId, String reason, Long adminUserId) {
         approvalTxService.rejectPayoutTx(refundRequestId, adminUserId, reason);
         return getRefundDetailForStaffOrManager(refundRequestId, adminUserId);
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")
     public RefundRequestDetailDto holdPayoutForReverify(Long refundRequestId, String reason, Long adminUserId) {
         approvalTxService.holdForBankReverifyTx(refundRequestId, adminUserId, reason);
         return getRefundDetailForStaffOrManager(refundRequestId, adminUserId);
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")
     public PayoutTransactionDetailDto confirmPayoutFailed(Long txId, String reason, Long adminUserId) {
-        requireAdminActor(adminUserId);
+        PayOsPayoutTransaction txMeta = payoutRepository.findById(txId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "PAYOUT_NOT_FOUND", "Payout transaction not found."));
+        RefundRequest rr = txMeta.getRefundRequest();
+        Long cinemaId = (rr != null && rr.getCinema() != null) ? rr.getCinema().getCinemaId() : null;
+        requireOperationalAuthority(adminUserId, cinemaId, "CONFIRM_PAYOUT_FAILED", rr != null ? rr.getId() : null);
         PayOsPayoutTransaction tx = payOsPayoutService.confirmPayoutFailedByAdmin(txId, reason, adminUserId);
         return getPayoutTransactionDetail(tx.getId(), adminUserId);
     }
 
     /**
-     * Stage 2 (Admin only): Preview a batch payout selection (count, total VND, eligible vs ineligible items).
+     * Stage 2: Preview a batch payout selection (count, total VND, eligible vs ineligible items).
      */
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")
     @Transactional(readOnly = true)
     public BatchPayoutPreviewDto previewBatchPayout(List<Long> refundRequestIds, Long adminUserId) {
-        requireAdminActor(adminUserId);
+        User actor = requireManagerOrAdminRead(adminUserId, null);
+        boolean isAdmin = "ADMIN".equalsIgnoreCase(actor.getRole());
+        boolean isManager = "MANAGER".equalsIgnoreCase(actor.getRole());
         List<Long> orderedIds = deduplicateIds(refundRequestIds);
 
         BatchPayoutPreviewDto preview = new BatchPayoutPreviewDto();
@@ -1125,6 +1267,15 @@ public class RefundService {
 
         Map<Long, RefundRequest> reqMap = new HashMap<>();
         for (RefundRequest rr : refundRequestRepository.findByIdIn(orderedIds)) {
+            if (isManager) {
+                Long rrCinemaId = rr.getCinema() != null ? rr.getCinema().getCinemaId() : null;
+                if (cinemaRefundAuthorityService != null) {
+                    cinemaRefundAuthorityService.validateOperationalAuthorityReadOnly(adminUserId, rrCinemaId, "BATCH_PAYOUT_PREVIEW", rr.getId());
+                } else if (actor.getCinemaId() == null || !actor.getCinemaId().equals(rrCinemaId)) {
+                    throw new BusinessException(HttpStatus.FORBIDDEN, "CROSS_CINEMA_OPERATION_FORBIDDEN",
+                            "Quản lý chỉ được xem trước chi tiền cho rạp được phân công.");
+                }
+            }
             reqMap.put(rr.getId(), rr);
         }
         Set<Long> sharedBeneficiaryIds = findSharedBeneficiaryIdsAcrossDistinctBookings(reqMap.values());
@@ -1148,6 +1299,11 @@ public class RefundService {
             if (sharedBeneficiaryIds.contains(rr.getId())) {
                 eligible = false;
                 reasons.add("Tài khoản ngân hàng nhận tiền bị trùng lặp giữa nhiều đơn hàng/khách hàng trong cùng lô duyệt chi (SHARED_BENEFICIARY_IN_BATCH).");
+            }
+            if (isAdmin && cinemaRefundAuthorityService != null && rr.getCinema() != null
+                    && cinemaRefundAuthorityService.hasActiveAssignedManager(rr.getCinema().getCinemaId())) {
+                eligible = false;
+                reasons.add("Rạp này đang có Quản lý phụ trách hoạt động — Admin chỉ giám sát và không trực tiếp duyệt chi (MANAGER_OWNS_CINEMA_OPERATIONS).");
             }
             item.setRequestCode(rr.getRequestCode());
             item.setBookingCode(rr.getBooking() != null ? rr.getBooking().getBookingCode() : rr.getSubmittedOrderCode());
@@ -1203,9 +1359,9 @@ public class RefundService {
      * atomic approval + PayOS Payout transaction + unique referenceId & idempotencyKey.
      * Intentionally NON-transactional so PayOS HTTP runs outside DB locks and one failure never rolls back others.
      */
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")
     public BatchPayoutResponseDto executeBatchPayout(BatchPayoutRequestDto requestDto, Long adminUserId) {
-        User admin = requireAdminActor(adminUserId);
+        User admin = requireManagerOrAdminRead(adminUserId, null);
         List<Long> orderedIds = requestDto != null ? deduplicateIds(requestDto.getRefundRequestIds()) : List.of();
         if (orderedIds.isEmpty()) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "BATCH_IDS_REQUIRED",
@@ -1427,19 +1583,16 @@ public class RefundService {
         return response;
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")
     public RefundRequestDetailDto retryPayoutOnly(Long refundRequestId, Long actorUserId) {
-        User actor = requireBranchAuthorizedActor(refundRequestId, actorUserId);
-        if (!"ADMIN".equalsIgnoreCase(actor.getRole())) {
-            throw new BusinessException(HttpStatus.FORBIDDEN, "ADMIN_PAYOUT_ONLY",
-                    "Only Admin can dispatch or retry cash payouts.");
-        }
         RefundRequest req = refundRequestRepository.findById(refundRequestId)
                 .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Refund request not found."));
+        Long cinemaId = req.getCinema() != null ? req.getCinema().getCinemaId() : null;
+        User actor = requireOperationalAuthority(actorUserId, cinemaId, "RETRY_PAYOUT", refundRequestId);
         if (!Set.of("PAYOUT_APPROVED", "PAYOUT_PROCESSING", "PAYOUT_FAILED", "PAYOUT_BLOCKED", "PAYOUT_SUCCEEDED", "COMPLETED")
                 .contains(req.getRequestStatus())) {
             throw new BusinessException(HttpStatus.CONFLICT, "REFUND_NOT_APPROVED",
-                    "Payout can only be dispatched or retried after Admin payout approval (current status: " + req.getRequestStatus() + ").");
+                    "Payout can only be dispatched or retried after payout approval (current status: " + req.getRequestStatus() + ").");
         }
         payOsPayoutService.initiateOrReconcilePayout(refundRequestId, actor.getUserId(), null);
         approvalTxService.syncBookingAndSeatsOnTerminalRefund(refundRequestId);
@@ -1458,6 +1611,11 @@ public class RefundService {
             throw new BusinessException(HttpStatus.CONFLICT, "REFUND_NOT_APPROVED",
                     "Voucher recovery can only be retried for approved refund requests (current status: " + req.getRequestStatus() + ").");
         }
+        if (req.getApprovedCashTotal() != null && req.getApprovedCashTotal().compareTo(BigDecimal.ZERO) > 0
+                && !"SUCCEEDED".equalsIgnoreCase(req.getPayoutStatus())) {
+            throw new BusinessException(HttpStatus.CONFLICT, "CASH_PAYOUT_NOT_COMPLETED",
+                    "Voucher recovery can only run after PayOS Payout succeeds (current payoutStatus: " + req.getPayoutStatus() + ").");
+        }
         Long firstApprovedItemId = refundRequestItemRepository.findByRefundRequest_IdOrderByIdAsc(refundRequestId).stream()
                 .filter(i -> "APPROVED".equalsIgnoreCase(i.getItemStatus()))
                 .map(RefundRequestItem::getId).findFirst().orElse(null);
@@ -1466,60 +1624,69 @@ public class RefundService {
         return getRefundDetailForStaffOrManager(refundRequestId, actorUserId);
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")
     @Transactional(readOnly = true)
     public Page<RefundRequestDetailDto> listAdminPayoutQueue(
             Long cinemaId, String reasonCategory, String verifier,
             BigDecimal minAmount, BigDecimal maxAmount,
             LocalDateTime fromDate, LocalDateTime toDate,
             String search, int page, int size, Long adminUserId) {
-        requireAdminActor(adminUserId);
+        User actor = requireManagerOrAdminRead(adminUserId, null);
+        Long effectiveCinemaId = "ADMIN".equalsIgnoreCase(actor.getRole()) ? cinemaId : actor.getCinemaId();
         return listRefundRequestsFiltered(
-                cinemaId, "AWAITING_PAYOUT_APPROVAL", "AWAITING_APPROVAL",
+                effectiveCinemaId, "AWAITING_PAYOUT_APPROVAL", "AWAITING_APPROVAL",
                 reasonCategory, verifier, minAmount, maxAmount, fromDate, toDate,
                 search, page, size, adminUserId);
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")
     @Transactional(readOnly = true)
     public Page<PayoutTransactionDetailDto> listPayoutTransactions(
             String status, String batchCode, String search,
             LocalDateTime fromDate, LocalDateTime toDate,
             int page, int size, Long adminUserId) {
-        requireAdminActor(adminUserId);
+        User actor = requireManagerOrAdminRead(adminUserId, null);
+        Long scopedCinemaId = "ADMIN".equalsIgnoreCase(actor.getRole()) ? null : actor.getCinemaId();
         String st = (status != null && !status.isBlank()) ? status.trim().toUpperCase(Locale.ROOT) : null;
         String bc = (batchCode != null && !batchCode.isBlank()) ? batchCode.trim() : null;
         String q = (search != null && !search.isBlank()) ? search.trim() : null;
         return payoutRepository.searchPayoutTransactions(
-                        st, bc, q, fromDate, toDate,
+                        scopedCinemaId, st, bc, q, fromDate, toDate,
                         PageRequest.of(Math.max(0, page), Math.min(Math.max(1, size), 50)))
                 .map(this::mapToPayoutTxDetailDto);
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")
     @Transactional(readOnly = true)
     public PayoutTransactionDetailDto getPayoutTransactionDetail(Long txId, Long adminUserId) {
-        requireAdminActor(adminUserId);
         PayOsPayoutTransaction tx = payoutRepository.findById(txId)
                 .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "PAYOUT_NOT_FOUND", "Payout transaction not found."));
+        Long cinemaId = (tx.getRefundRequest() != null && tx.getRefundRequest().getCinema() != null)
+                ? tx.getRefundRequest().getCinema().getCinemaId() : null;
+        requireManagerOrAdminRead(adminUserId, cinemaId);
         return mapToPayoutTxDetailDto(tx);
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")
     @Transactional(readOnly = true)
     public PayoutFeeAssessment assessSinglePayoutFeePreflight(Long refundRequestId, Long adminUserId) {
-        requireAdminActor(adminUserId);
         RefundRequest req = refundRequestRepository.findById(refundRequestId)
                 .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Refund request not found."));
+        Long cinemaId = req.getCinema() != null ? req.getCinema().getCinemaId() : null;
+        requireManagerOrAdminRead(adminUserId, cinemaId);
         long amountVnd = req.getApprovedCashTotal() != null
                 ? PurchaseSnapshotService.toVndLong(req.getApprovedCashTotal())
                 : (req.getRequestedCashTotal() != null ? PurchaseSnapshotService.toVndLong(req.getRequestedCashTotal()) : 0L);
         return payOsPayoutService.assessFeePreflight(req, amountVnd);
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")
     public PayoutTransactionDetailDto reconcilePayoutTransaction(Long txId, Long adminUserId) {
-        requireAdminActor(adminUserId);
+        PayOsPayoutTransaction txMeta = payoutRepository.findById(txId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "PAYOUT_NOT_FOUND", "Payout transaction not found."));
+        RefundRequest rr = txMeta.getRefundRequest();
+        Long cinemaId = (rr != null && rr.getCinema() != null) ? rr.getCinema().getCinemaId() : null;
+        requireOperationalAuthority(adminUserId, cinemaId, "RECONCILE_PAYOUT", rr != null ? rr.getId() : null);
         PayOsPayoutTransaction tx = payOsPayoutService.reconcileTransaction(txId, adminUserId, "MANUAL");
         if (tx != null && tx.getRefundRequest() != null) {
             approvalTxService.syncBookingAndSeatsOnTerminalRefund(tx.getRefundRequest().getId());
@@ -1598,6 +1765,35 @@ public class RefundService {
             BigDecimal minAmount, BigDecimal maxAmount,
             LocalDateTime fromDate, LocalDateTime toDate,
             String search, int page, int size, Long actorUserId) {
+        return listRefundRequestsFiltered(requestedCinemaId, status, payoutStatus, reasonCategory, verifier,
+                minAmount, maxAmount, fromDate, toDate, null, null, search, page, size, actorUserId);
+    }
+
+    @PreAuthorize("hasAnyRole('STAFF', 'MANAGER', 'ADMIN')")
+    @Transactional(readOnly = true)
+    public Page<RefundRequestDetailDto> listRefundRequestsFiltered(
+            Long requestedCinemaId, String status, String payoutStatus,
+            String reasonCategory, String verifier,
+            BigDecimal minAmount, BigDecimal maxAmount,
+            LocalDateTime fromDate, LocalDateTime toDate,
+            String itemCategory, Boolean hasIncident,
+            String search, int page, int size, Long actorUserId) {
+        return listRefundRequestsFiltered(requestedCinemaId, status, payoutStatus, reasonCategory, verifier,
+                minAmount, maxAmount, fromDate, toDate, itemCategory, hasIncident,
+                null, null, "createdAt", "DESC", search, page, size, actorUserId);
+    }
+
+    @PreAuthorize("hasAnyRole('STAFF', 'MANAGER', 'ADMIN')")
+    @Transactional(readOnly = true)
+    public Page<RefundRequestDetailDto> listRefundRequestsFiltered(
+            Long requestedCinemaId, String status, String payoutStatus,
+            String reasonCategory, String verifier,
+            BigDecimal minAmount, BigDecimal maxAmount,
+            LocalDateTime fromDate, LocalDateTime toDate,
+            String itemCategory, Boolean hasIncident,
+            String refundMethod, String appealStatus,
+            String sortBy, String sortDir,
+            String search, int page, int size, Long actorUserId) {
         if (actorUserId == null) {
             throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "User not found.");
         }
@@ -1625,6 +1821,9 @@ public class RefundService {
         }
         String ps = (payoutStatus != null && !payoutStatus.isBlank()) ? payoutStatus.trim().toUpperCase(Locale.ROOT) : null;
         String rc = (reasonCategory != null && !reasonCategory.isBlank()) ? reasonCategory.trim().toUpperCase(Locale.ROOT) : null;
+        String ic = (itemCategory != null && !itemCategory.isBlank()) ? itemCategory.trim().toUpperCase(Locale.ROOT) : null;
+        String rm = (refundMethod != null && !refundMethod.isBlank()) ? refundMethod.trim().toUpperCase(Locale.ROOT) : null;
+        String as = (appealStatus != null && !appealStatus.isBlank()) ? appealStatus.trim().toUpperCase(Locale.ROOT) : null;
         Long verifierId = null;
         String verifierSearch = null;
         if (verifier != null && !verifier.isBlank()) {
@@ -1637,11 +1836,252 @@ public class RefundService {
         }
         String q = (search != null && !search.isBlank()) ? search.trim() : null;
 
-        return refundRequestRepository.searchRefundRequestsFiltered(
-                        effectiveCinemaId, applyStatuses, statusList, ps, rc,
-                        verifierId, verifierSearch, minAmount, maxAmount, fromDate, toDate, q,
-                        PageRequest.of(Math.max(0, page), Math.min(Math.max(1, size), 50)))
-                .map(this::mapToDetailDto);
+        String sortProp = switch (sortBy != null ? sortBy.trim() : "") {
+            case "requestedCashTotal" -> "requestedCashTotal";
+            case "approvedCashTotal" -> "approvedCashTotal";
+            case "requestStatus" -> "requestStatus";
+            case "updatedAt" -> "updatedAt";
+            default -> "createdAt";
+        };
+        Sort.Direction dir = "ASC".equalsIgnoreCase(sortDir) ? Sort.Direction.ASC : Sort.Direction.DESC;
+        PageRequest pageReq = PageRequest.of(Math.max(0, page), Math.min(Math.max(1, size), 50), Sort.by(dir, sortProp).and(Sort.by(Sort.Direction.DESC, "id")));
+
+        return refundRequestRepository.searchRefundRequestsAdvanced(
+                        effectiveCinemaId, applyStatuses, statusList, ps, rc, rm, as,
+                        verifierId, verifierSearch, minAmount, maxAmount, fromDate, toDate, ic, hasIncident, q, pageReq)
+                .map(r -> mapToDetailDto(r, true));
+    }
+
+    @PreAuthorize("hasAnyRole('STAFF', 'MANAGER', 'ADMIN')")
+    @Transactional(readOnly = true)
+    public Map<String, Object> getManagerRefundOverview(Long actorUserId) {
+        User actor = requireManagerOrAdminRead(actorUserId, null);
+        Long cinemaId = "ADMIN".equalsIgnoreCase(actor.getRole()) ? null : actor.getCinemaId();
+        List<RefundRequest> all = refundRequestRepository.findAll().stream()
+                .filter(r -> cinemaId == null || (r.getCinema() != null && cinemaId.equals(r.getCinema().getCinemaId())))
+                .toList();
+        long totalRequests = all.size();
+        long newRequests = 0;
+        long underVerification = 0;
+        long waitingCustomerInfo = 0;
+        long approvedPendingPayout = 0;
+        long payoutProcessing = 0;
+        long completedRefunds = 0;
+        long failedOrUnknownPayouts = 0;
+        for (RefundRequest r : all) {
+            String rs = r.getRequestStatus() != null ? r.getRequestStatus().toUpperCase(Locale.ROOT) : "";
+            String ws = r.getWorkflowStatus() != null ? r.getWorkflowStatus().toUpperCase(Locale.ROOT) : "";
+            String ps = r.getPayoutStatus() != null ? r.getPayoutStatus().toUpperCase(Locale.ROOT) : "";
+            if ("PENDING_REVIEW".equals(rs) || "REQUESTED".equals(ws)) {
+                newRequests++;
+            } else if ("UNDER_VERIFICATION".equals(rs) || "VERIFIED".equals(rs) || "UNDER_REVIEW".equals(ws)) {
+                underVerification++;
+            } else if ("MORE_INFO_REQUIRED".equals(rs)) {
+                waitingCustomerInfo++;
+            }
+            if ("AWAITING_PAYOUT_APPROVAL".equals(rs) || "PAYOUT_APPROVED".equals(rs) || "AWAITING_APPROVAL".equals(ps)) {
+                approvedPendingPayout++;
+            }
+            if ("PAYOUT_PROCESSING".equals(rs) || "PROCESSING".equals(ws) || "PROCESSING".equals(ps)) {
+                payoutProcessing++;
+            }
+            if ("COMPLETED".equals(rs) || "PAYOUT_SUCCEEDED".equals(rs) || "SUCCESS".equals(ws) || "SUCCEEDED".equals(ps)) {
+                completedRefunds++;
+            }
+            if ("PAYOUT_FAILED".equals(rs) || "FAILED".equals(ps) || "UNKNOWN".equals(ws) || "PAYOUT_BLOCKED".equals(ws)) {
+                failedOrUnknownPayouts++;
+            }
+        }
+        long newAppeals = 0;
+        if (refundAppealRepository != null) {
+            newAppeals = refundAppealRepository.findAppealsForQueue(cinemaId, null).stream()
+                    .filter(a -> Set.of("SUBMITTED", "PENDING_REVIEW", "UNDER_REVIEW", "APPEAL_SUBMITTED", "APPEAL_UNDER_REVIEW").contains(
+                            a.getStatus() != null ? a.getStatus().toUpperCase(Locale.ROOT) : ""))
+                    .count();
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("cinemaId", cinemaId);
+        if (cinemaId != null) {
+            cinemaRepository.findById(cinemaId).ifPresent(c -> out.put("cinemaName", c.getCinemaName()));
+        }
+        out.put("totalRequests", totalRequests);
+        out.put("pendingRequests", newRequests);
+        out.put("newRequests", newRequests);
+        out.put("underReviewRequests", underVerification);
+        out.put("underVerification", underVerification);
+        out.put("waitingCustomerInfo", waitingCustomerInfo);
+        out.put("approvedPendingPayout", approvedPendingPayout);
+        out.put("payoutProcessing", payoutProcessing);
+        out.put("newAppeals", newAppeals);
+        out.put("completedRefunds", completedRefunds);
+        out.put("failedOrUnknownPayouts", failedOrUnknownPayouts);
+        return out;
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional(readOnly = true)
+    public Map<String, Object> getAdminRefundOverview(Long adminUserId) {
+        User admin = requireManagerOrAdminRead(adminUserId, null);
+        if (!"ADMIN".equalsIgnoreCase(admin.getRole())) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "ADMIN_ONLY", "Chỉ Quản trị viên mới được xem tổng quan hệ thống.");
+        }
+        List<RefundRequest> all = refundRequestRepository.findAll();
+        long totalRequests = all.size();
+        long totalRequestedAmountVnd = 0L;
+        long totalApprovedAmountVnd = 0L;
+        long pendingPayoutAmountVnd = 0L;
+        long newRequests = 0L;
+        long underVerification = 0L;
+        long waitingCustomerInfo = 0L;
+        long approvedPendingPayout = 0L;
+        long processingPayoutCount = 0L;
+        long completedRefundCount = 0L;
+        long failedOrUnknownPayoutCount = 0L;
+        Map<Long, List<RefundRequest>> byCinema = new LinkedHashMap<>();
+
+        for (RefundRequest r : all) {
+            long cId = (r.getCinema() != null && r.getCinema().getCinemaId() != null) ? r.getCinema().getCinemaId() : -1L;
+            byCinema.computeIfAbsent(cId, k -> new ArrayList<>()).add(r);
+            totalRequestedAmountVnd += r.getRequestedCashTotal() != null ? PurchaseSnapshotService.toVndLong(r.getRequestedCashTotal()) : 0L;
+            long appVnd = r.getApprovedCashTotal() != null ? PurchaseSnapshotService.toVndLong(r.getApprovedCashTotal()) : 0L;
+            totalApprovedAmountVnd += appVnd;
+            String rs = r.getRequestStatus() != null ? r.getRequestStatus().toUpperCase(Locale.ROOT) : "";
+            String ws = r.getWorkflowStatus() != null ? r.getWorkflowStatus().toUpperCase(Locale.ROOT) : "";
+            String ps = r.getPayoutStatus() != null ? r.getPayoutStatus().toUpperCase(Locale.ROOT) : "";
+            if ("PENDING_REVIEW".equals(rs) || "REQUESTED".equals(ws)) {
+                newRequests++;
+            } else if ("UNDER_VERIFICATION".equals(rs) || "VERIFIED".equals(rs) || "UNDER_REVIEW".equals(ws)) {
+                underVerification++;
+            } else if ("MORE_INFO_REQUIRED".equals(rs)) {
+                waitingCustomerInfo++;
+            }
+            if ("AWAITING_PAYOUT_APPROVAL".equals(rs) || "PAYOUT_APPROVED".equals(rs) || "AWAITING_APPROVAL".equals(ps)) {
+                pendingPayoutAmountVnd += appVnd;
+                approvedPendingPayout++;
+            }
+            if ("PAYOUT_PROCESSING".equals(rs) || "PROCESSING".equals(ws) || "PROCESSING".equals(ps)) {
+                processingPayoutCount++;
+            }
+            if ("COMPLETED".equals(rs) || "PAYOUT_SUCCEEDED".equals(rs) || "SUCCESS".equals(ws) || "SUCCEEDED".equals(ps)) {
+                completedRefundCount++;
+            }
+            if ("PAYOUT_FAILED".equals(rs) || "FAILED".equals(ps) || "UNKNOWN".equals(ws) || "PAYOUT_BLOCKED".equals(ws)) {
+                failedOrUnknownPayoutCount++;
+            }
+        }
+        long newAppealCount = 0L;
+        if (refundAppealRepository != null) {
+            newAppealCount = refundAppealRepository.findAppealsForQueue(null, null).stream()
+                    .filter(a -> Set.of("SUBMITTED", "PENDING_REVIEW", "UNDER_REVIEW", "APPEAL_SUBMITTED", "APPEAL_UNDER_REVIEW").contains(
+                            a.getStatus() != null ? a.getStatus().toUpperCase(Locale.ROOT) : ""))
+                    .count();
+        }
+        List<Map<String, Object>> cinemaOverview = cinemaRefundAuthorityService != null
+                ? cinemaRefundAuthorityService.getCinemaAuthorityOverview()
+                : List.of();
+        long cinemasWithoutActiveManagerCount = 0L;
+        List<Map<String, Object>> cinemaReports = new ArrayList<>();
+        for (Map<String, Object> cRow : cinemaOverview) {
+            boolean hasMgr = Boolean.TRUE.equals(cRow.get("hasActiveManager"));
+            if (!hasMgr) {
+                cinemasWithoutActiveManagerCount++;
+            }
+            Long cId = cRow.get("cinemaId") instanceof Number n ? n.longValue() : null;
+            List<RefundRequest> cList = cId != null ? byCinema.getOrDefault(cId, List.of()) : List.of();
+            long cPending = 0L;
+            long cCompleted = 0L;
+            long cApprovedVnd = 0L;
+            for (RefundRequest r : cList) {
+                String rs = r.getRequestStatus() != null ? r.getRequestStatus().toUpperCase(Locale.ROOT) : "";
+                String ws = r.getWorkflowStatus() != null ? r.getWorkflowStatus().toUpperCase(Locale.ROOT) : "";
+                cApprovedVnd += r.getApprovedCashTotal() != null ? PurchaseSnapshotService.toVndLong(r.getApprovedCashTotal()) : 0L;
+                if ("COMPLETED".equals(rs) || "PAYOUT_SUCCEEDED".equals(rs) || "SUCCESS".equals(ws)) {
+                    cCompleted++;
+                } else if (!Set.of("REJECTED", "INELIGIBLE", "CANCELLED", "PAYOUT_REJECTED").contains(rs)) {
+                    cPending++;
+                }
+            }
+            Map<String, Object> report = new LinkedHashMap<>(cRow);
+            report.put("totalRequests", cList.size());
+            report.put("pendingCount", cPending);
+            report.put("completedCount", cCompleted);
+            report.put("approvedAmountVnd", cApprovedVnd);
+            cinemaReports.add(report);
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("totalRequests", totalRequests);
+        out.put("pendingRequests", newRequests);
+        out.put("newRequests", newRequests);
+        out.put("underReviewRequests", underVerification);
+        out.put("underVerification", underVerification);
+        out.put("waitingCustomerInfo", waitingCustomerInfo);
+        out.put("approvedPendingPayout", approvedPendingPayout);
+        out.put("totalRequestedAmountVnd", totalRequestedAmountVnd);
+        out.put("totalApprovedAmountVnd", totalApprovedAmountVnd);
+        out.put("pendingPayoutAmountVnd", pendingPayoutAmountVnd);
+        out.put("processingPayoutCount", processingPayoutCount);
+        out.put("completedRefundCount", completedRefundCount);
+        out.put("failedOrUnknownPayoutCount", failedOrUnknownPayoutCount);
+        out.put("newAppealCount", newAppealCount);
+        out.put("cinemasWithoutActiveManagerCount", cinemasWithoutActiveManagerCount);
+        out.put("cinemaReports", cinemaReports);
+        return out;
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional(readOnly = true)
+    public Page<RefundRequestDetailDto> listAdminReplacementQueue(Long adminUserId, int page, int size) {
+        User admin = requireManagerOrAdminRead(adminUserId, null);
+        if (!"ADMIN".equalsIgnoreCase(admin.getRole())) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "ADMIN_ONLY", "Chỉ Quản trị viên mới xem được hàng đợi vận hành thay thế.");
+        }
+        List<RefundRequest> candidates = refundRequestRepository.findAll().stream()
+                .filter(r -> {
+                    Long cId = r.getCinema() != null ? r.getCinema().getCinemaId() : null;
+                    if (cId == null || (cinemaRefundAuthorityService != null && cinemaRefundAuthorityService.hasActiveAssignedManager(cId))) {
+                        return false;
+                    }
+                    String rs = r.getRequestStatus() != null ? r.getRequestStatus().toUpperCase(Locale.ROOT) : "";
+                    String ws = r.getWorkflowStatus() != null ? r.getWorkflowStatus().toUpperCase(Locale.ROOT) : "";
+                    return !Set.of("COMPLETED", "PAYOUT_SUCCEEDED", "CANCELLED", "REJECTED", "INELIGIBLE", "PAYOUT_REJECTED").contains(rs)
+                            || Set.of("PROCESSING", "UNKNOWN", "PAYOUT_BLOCKED", "AWAITING_PAYOUT_APPROVAL").contains(ws);
+                })
+                .sorted((a, b) -> {
+                    LocalDateTime ta = a.getCreatedAt();
+                    LocalDateTime tb = b.getCreatedAt();
+                    if (ta == null && tb == null) return 0;
+                    if (ta == null) return 1;
+                    if (tb == null) return -1;
+                    return tb.compareTo(ta);
+                })
+                .toList();
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 50);
+        int from = Math.min(safePage * safeSize, candidates.size());
+        int to = Math.min(from + safeSize, candidates.size());
+        List<RefundRequestDetailDto> content = candidates.subList(from, to).stream()
+                .map(r -> mapToDetailDto(r, true))
+                .toList();
+        return new PageImpl<>(content, PageRequest.of(safePage, safeSize), candidates.size());
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public Map<String, Object> takeOverRefundOperationsForRequest(Long refundRequestId, Long adminUserId, String reason) {
+        RefundRequest req = refundRequestRepository.findById(refundRequestId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Refund request not found."));
+        Long cinemaId = req.getCinema() != null ? req.getCinema().getCinemaId() : null;
+        if (cinemaRefundAuthorityService == null) {
+            throw new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR, "AUTHORITY_SERVICE_UNAVAILABLE", "Authority service unavailable.");
+        }
+        CinemaRefundAuthorityService.TakeoverInfo info = cinemaRefundAuthorityService.takeOverRefundOperations(
+                adminUserId, cinemaId, req.getId(), reason);
+        RefundRequestDetailDto detail = mapToDetailDto(req, true);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("takeover", info);
+        out.put("detail", detail);
+        return out;
     }
 
     @PreAuthorize("hasAnyRole('STAFF', 'MANAGER', 'ADMIN')")
@@ -1651,7 +2091,7 @@ public class RefundService {
             requireBranchAuthorizedActor(refundRequestId, actorUserId);
             RefundRequest req = refundRequestRepository.findById(refundRequestId)
                     .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Refund request not found."));
-            return mapToDetailDto(req);
+            return mapToDetailDto(req, true);
         });
     }
 
@@ -1857,6 +2297,37 @@ public class RefundService {
         }
     }
 
+    private User requireManagerOrAdminRead(Long actorUserId, Long cinemaId) {
+        if (cinemaRefundAuthorityService != null) {
+            return cinemaRefundAuthorityService.requireManagerOrAdminReadAccess(actorUserId, cinemaId);
+        }
+        if (actorUserId == null) {
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "User not found.");
+        }
+        User actor = userRepository.findById(actorUserId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "User not found."));
+        String role = actor.getRole() != null ? actor.getRole().trim().toUpperCase(Locale.ROOT) : "";
+        if ("ADMIN".equals(role)) {
+            return actor;
+        }
+        if ("MANAGER".equals(role)) {
+            if (actor.getCinemaId() == null || (cinemaId != null && !actor.getCinemaId().equals(cinemaId))) {
+                throw new BusinessException(HttpStatus.FORBIDDEN, "CROSS_CINEMA_OPERATION_FORBIDDEN",
+                        "Access denied for this cinema branch.");
+            }
+            return actor;
+        }
+        throw new BusinessException(HttpStatus.FORBIDDEN, "REFUND_OPERATION_FORBIDDEN",
+                "Only Manager or Admin can access payout operations.");
+    }
+
+    private User requireOperationalAuthority(Long actorUserId, Long cinemaId, String operationName, Long refundRequestId) {
+        if (cinemaRefundAuthorityService != null) {
+            return cinemaRefundAuthorityService.requireOperationalAuthority(actorUserId, cinemaId, operationName, refundRequestId).actor();
+        }
+        return requireManagerOrAdminRead(actorUserId, cinemaId);
+    }
+
     private User requireAdminActor(Long actorUserId) {
         if (actorUserId == null) {
             throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "User not found.");
@@ -1864,7 +2335,7 @@ public class RefundService {
         User actor = userRepository.findById(actorUserId)
                 .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "User not found."));
         if (!"ADMIN".equalsIgnoreCase(actor.getRole())) {
-            throw new BusinessException(HttpStatus.FORBIDDEN, "ADMIN_PAYOUT_ONLY", "Only Admin can perform payout operations.");
+            throw new BusinessException(HttpStatus.FORBIDDEN, "ADMIN_ONLY", "Only Admin can perform this operation.");
         }
         return actor;
     }
@@ -1985,6 +2456,10 @@ public class RefundService {
     }
 
     public RefundRequestDetailDto mapToDetailDto(RefundRequest req) {
+        return mapToDetailDto(req, false);
+    }
+
+    public RefundRequestDetailDto mapToDetailDto(RefundRequest req, boolean includeInternal) {
         RefundRequestDetailDto dto = new RefundRequestDetailDto();
         dto.setId(req.getId());
         dto.setRequestCode(req.getRequestCode());
@@ -2047,12 +2522,27 @@ public class RefundService {
         dto.setLimitOverrideReason(req.getLimitOverrideReason());
         dto.setLimitOverrideAt(req.getLimitOverrideAt());
         dto.setDecisionNote(req.getDecisionNote());
+        if (includeInternal) {
+            dto.setInternalNote(req.getInternalNote());
+        }
         if (req.getReviewedBy() != null) {
             dto.setReviewedById(req.getReviewedBy().getUserId());
             dto.setReviewedByName(req.getReviewedBy().getFullName());
             dto.setReviewedByRole(req.getReviewedBy().getRole());
         }
         dto.setReviewedAt(req.getReviewedAt());
+        LocalDateTime effectiveRejectedAt = req.getRejectedAt() != null ? req.getRejectedAt() : req.getReviewedAt();
+        LocalDateTime appealDeadline = refundAppealService != null
+                ? refundAppealService.resolveAppealDeadline(req)
+                : req.getAppealDeadlineAt();
+        boolean isRejectedState = "REJECTED".equalsIgnoreCase(req.getWorkflowStatus())
+                || Set.of("REJECTED", "PAYOUT_REJECTED", "INELIGIBLE").contains(req.getRequestStatus());
+        boolean appealExpired = isRejectedState && refundAppealService != null
+                && refundAppealService.isAppealWindowExpired(req);
+        dto.setRejectedAt(isRejectedState ? effectiveRejectedAt : req.getRejectedAt());
+        dto.setAppealDeadlineAt(appealDeadline);
+        dto.setAppealWindowExpired(appealExpired);
+        dto.setAppealEligible(isRejectedState && !appealExpired);
         if (req.getPayoutDecidedBy() != null) {
             dto.setPayoutDecidedById(req.getPayoutDecidedBy().getUserId());
             dto.setPayoutDecidedByName(req.getPayoutDecidedBy().getFullName());
@@ -2060,9 +2550,54 @@ public class RefundService {
         dto.setPayoutDecidedAt(req.getPayoutDecidedAt());
         dto.setPayoutDecisionNote(req.getPayoutDecisionNote());
         dto.setCreatedAt(req.getCreatedAt());
+        dto.setUpdatedAt(req.getUpdatedAt());
+        dto.setWithdrawable(isCustomerWithdrawable(req));
 
+        Booking booking = req.getBooking();
+        if (booking != null) {
+            dto.setBookingVoucherCode(booking.getVoucherCodeSnapshot());
+            dto.setBookingDiscountAmount(booking.getDiscountAmount());
+            if (booking.getShowtime() != null) {
+                dto.setShowtimeStartAt(booking.getShowtime().getStartAt());
+                if (booking.getShowtime().getMovie() != null) {
+                    dto.setMovieTitle(booking.getShowtime().getMovie().getTitle());
+                }
+                if (booking.getShowtime().getRoom() != null) {
+                    dto.setRoomName(booking.getShowtime().getRoom().getRoomName());
+                }
+            }
+            if (booking.getBookingSeats() != null && !booking.getBookingSeats().isEmpty()) {
+                List<String> seats = booking.getBookingSeats().stream()
+                        .map(BookingSeat::getSeatLabelSnapshot)
+                        .filter(Objects::nonNull)
+                        .distinct()
+                        .sorted()
+                        .toList();
+                dto.setSeatLabels(new ArrayList<>(seats));
+            }
+        }
+
+        if (includeInternal && cinemaRefundAuthorityService != null) {
+            Long cId = req.getCinema() != null ? req.getCinema().getCinemaId() : null;
+            List<User> activeManagers = cinemaRefundAuthorityService.findActiveAssignedManagers(cId);
+            dto.setHasActiveManager(!activeManagers.isEmpty());
+            dto.setAssignedManagerNames(activeManagers.stream()
+                    .map(u -> (u.getFullName() != null && !u.getFullName().isBlank()) ? u.getFullName() : u.getEmail())
+                    .collect(Collectors.joining(", ")));
+            dto.setCurrentOperationalOwner(cinemaRefundAuthorityService.resolveCurrentOperationalOwnerLabel(cId, req.getId()));
+            CinemaRefundAuthorityService.TakeoverInfo takeover = cinemaRefundAuthorityService.findActiveAdminTakeover(cId, req.getId());
+            if (takeover != null && takeover.active()) {
+                dto.setAdminTakeoverActive(true);
+                dto.setAdminTakeoverByName(takeover.adminName());
+                dto.setAdminTakeoverAt(takeover.takenOverAt());
+                dto.setAdminTakeoverReason(takeover.reason());
+            }
+        }
+
+        final Payment[] paidPaymentRef = new Payment[1];
         paymentRepository.findFirstByBooking_BookingIdAndPaymentStatusOrderByPaymentIdDesc(
                 req.getBooking().getBookingId(), "PAID").ifPresent(pay -> {
+            paidPaymentRef[0] = pay;
             RefundRequestDetailDto.OriginalPaymentDto op = new RefundRequestDetailDto.OriginalPaymentDto();
             op.setPaymentId(pay.getPaymentId());
             op.setOrderCode(pay.getOrderCode());
@@ -2072,11 +2607,92 @@ public class RefundService {
             op.setPaidAt(pay.getPaidAt());
             op.setTransactionRef(pay.getProviderTransactionId() != null ? pay.getProviderTransactionId() : pay.getPaymentLinkId());
             dto.setOriginalPayment(op);
+            dto.setBookingPaymentStatus(pay.getPaymentStatus());
         });
+        if (booking != null) {
+            dto.setBookingStatus(booking.getBookingStatus());
+            if (dto.getBookingPaymentStatus() == null) {
+                dto.setBookingPaymentStatus(paidPaymentRef[0] != null ? paidPaymentRef[0].getPaymentStatus() : "UNPAID");
+            }
+            PayoutEligibilityService.BookingFinancialSummary finSummary =
+                    payoutEligibilityService.computeBookingFinancialSummary(booking, paidPaymentRef[0], req);
+            dto.setOriginalSettledAmountVnd(finSummary.originalSettledAmountVnd());
+            dto.setPreviouslyRefundedCashVnd(finSummary.previouslyRefundedCashVnd());
+            dto.setActiveReservationsCashVnd(finSummary.activeReservationsExcludingCurrentVnd());
+            dto.setRemainingRefundableBeforeCurrentVnd(finSummary.remainingRefundableBeforeCurrentVnd());
+            dto.setRemainingRefundableAfterCurrentVnd(finSummary.remainingRefundableAfterCurrentVnd());
+            dto.setMaxRefundableCashVnd(finSummary.remainingRefundableAfterCurrentVnd());
+            long fallbackApproved = req.getApprovedCashTotal() != null
+                    ? PurchaseSnapshotService.toVndLong(req.getApprovedCashTotal())
+                    : 0L;
+            dto.setCurrentPayoutAmountVnd(finSummary.currentRequestSettledVnd() > 0L
+                    ? finSummary.currentRequestSettledVnd()
+                    : (finSummary.currentRequestReservationVnd() > 0L ? finSummary.currentRequestReservationVnd() : fallbackApproved));
+        }
+
+        // SLA Status & Customer Enrichment
+        dto.setSlaStatus(resolveSlaStatus(req));
+        User cust = req.getCustomerUser();
+        if (cust != null) {
+            dto.setCustomerUserId(cust.getUserId());
+            dto.setCustomerAccountStatus(cust.getAccountStatus());
+            if (includeInternal) {
+                List<RefundRequest> custRefunds = refundRequestRepository.findByCustomerUser_UserIdOrderByCreatedAtDesc(cust.getUserId());
+                dto.setCustomerRelatedRefundCount((long) custRefunds.size());
+            }
+        } else if (includeInternal && req.getPurchaseEmail() != null && !req.getPurchaseEmail().isBlank()) {
+            List<RefundRequest> custRefunds = refundRequestRepository.findByPurchaseEmailIgnoreCaseOrderByCreatedAtDesc(req.getPurchaseEmail());
+            dto.setCustomerRelatedRefundCount((long) custRefunds.size());
+        }
+
+        // Independent Email Delivery Status
+        dto.setEmailDeliveryStatus("NOT_SENT");
+        if (emailOutboxRepository != null && req.getId() != null) {
+            List<EmailOutbox> emails = emailOutboxRepository.findByRefundRequestIdOrderByCreatedAtDescIdDesc(req.getId());
+            if (!emails.isEmpty()) {
+                EmailOutbox latestEmail = emails.get(0);
+                dto.setEmailDeliveryStatus(latestEmail.getStatus() != null ? latestEmail.getStatus().toUpperCase(Locale.ROOT) : "PENDING");
+                dto.setLatestEmailSentAt(latestEmail.getSentAt() != null ? latestEmail.getSentAt() : latestEmail.getLastAttemptAt());
+                if (includeInternal) {
+                    dto.setLatestEmailError(sanitizeLogMessage(latestEmail.getLastError()));
+                }
+            }
+        }
 
         PayoutEligibilityService.EvaluationResult eval = payoutEligibilityService.evaluate(req, true);
         dto.setPayoutEligible(eval.eligible());
         dto.setPayoutEligibilityErrors(eval.reasons());
+
+        // Booking Ticket & F&B fulfillment lookup maps
+        Map<Long, Ticket> ticketById = new HashMap<>();
+        Map<Long, BookingFoodItem> foodById = new HashMap<>();
+        Map<Long, BookingFoodItemComponent> compById = new HashMap<>();
+        if (booking != null && booking.getBookingId() != null) {
+            List<Ticket> bTickets = ticketRepository != null ? ticketRepository.findByBooking_BookingId(booking.getBookingId()) : List.of();
+            long usedCount = 0;
+            for (Ticket t : bTickets) {
+                if (t.getTicketId() != null) ticketById.put(t.getTicketId(), t);
+                if (t.getCheckedInAt() != null || "USED".equalsIgnoreCase(t.getTicketStatus())) usedCount++;
+            }
+            dto.setTicketCheckInSummary(bTickets.isEmpty()
+                    ? "No tickets"
+                    : (usedCount > 0 ? usedCount + "/" + bTickets.size() + " Checked-In" : "0/" + bTickets.size() + " Not Checked-In"));
+            List<BookingFoodItem> bFoods = bookingFoodItemRepository != null ? bookingFoodItemRepository.findByBooking_BookingId(booking.getBookingId()) : List.of();
+            for (BookingFoodItem f : bFoods) {
+                if (f.getId() != null) foodById.put(f.getId(), f);
+            }
+            dto.setFnbOrderCount(bFoods.size());
+            if (componentRepository != null) {
+                for (BookingFoodItemComponent c : componentRepository.findByBooking_BookingId(booking.getBookingId())) {
+                    if (c.getId() != null) compById.put(c.getId(), c);
+                }
+            }
+        }
+
+        // Precompute sibling items per booking to trace prior refunds & active reservations per item cleanly
+        List<RefundRequest> siblingRequests = (booking != null && booking.getBookingId() != null)
+                ? refundRequestRepository.findByBooking_BookingIdOrderByCreatedAtDesc(booking.getBookingId())
+                : List.of();
 
         for (RefundRequestItem item : refundRequestItemRepository.findByRefundRequest_IdOrderByIdAsc(req.getId())) {
             RefundRequestDetailDto.RefundItemDto idto = new RefundRequestDetailDto.RefundItemDto();
@@ -2096,7 +2712,16 @@ public class RefundService {
             idto.setApprovedVoucherAmount(item.getApprovedVoucherAmount());
             idto.setItemStatus(item.getItemStatus());
             idto.setDecisionReason(item.getDecisionReason());
+            idto.setFulfillmentStatus(resolveItemFulfillmentStatus(item, ticketById, foodById, compById));
+            populateSiblingItemTotals(idto, item, req.getId(), siblingRequests);
             dto.getItems().add(idto);
+        }
+        if (dto.getSeatLabels().isEmpty()) {
+            dto.setSeatLabels(dto.getItems().stream()
+                    .filter(i -> "TICKET".equalsIgnoreCase(i.getItemKind()))
+                    .map(RefundRequestDetailDto.RefundItemDto::getItemLabel)
+                    .filter(Objects::nonNull)
+                    .toList());
         }
 
         for (RefundCommunication c : communicationRepository.findByRefundRequest_IdOrderByCreatedAtAsc(req.getId())) {
@@ -2112,12 +2737,12 @@ public class RefundService {
 
         for (RefundApprovalHistory h : historyRepository.findByRefundRequest_IdOrderByCreatedAtAsc(req.getId())) {
             RefundRequestDetailDto.ApprovalHistoryDto hdto = new RefundRequestDetailDto.ApprovalHistoryDto();
-            hdto.setActorName(h.getActorUser() != null ? h.getActorUser().getFullName() : null);
+            hdto.setActorName(includeInternal ? (h.getActorUser() != null ? h.getActorUser().getFullName() : null) : h.getActorRole());
             hdto.setActorRole(h.getActorRole());
             hdto.setAction(h.getAction());
             hdto.setPreviousStatus(h.getPreviousStatus());
             hdto.setNewStatus(h.getNewStatus());
-            hdto.setNote(h.getNote());
+            hdto.setNote(includeInternal ? h.getNote() : sanitizeCustomerTimelineNote(h));
             hdto.setCreatedAt(h.getCreatedAt());
             dto.getHistory().add(hdto);
         }
@@ -2126,6 +2751,7 @@ public class RefundService {
         for (PayOsPayoutTransaction tx : txs) {
             dto.getPayoutTransactions().add(mapToPayoutSummaryDto(tx));
         }
+        dto.setNextPayoutReference("RF" + req.getId() + "A" + (txs.size() + 1));
         PayOsPayoutTransaction latestTx = txs.isEmpty() ? null : txs.get(0);
         if (latestTx != null) {
             dto.setLatestPayout(dto.getPayoutTransactions().get(0));
@@ -2140,7 +2766,7 @@ public class RefundService {
             vdto.setRecoveryAmount(vr.getRecoveryAmount());
             vdto.setExpiresAt(vr.getExpiresAt());
             vdto.setStatus(vr.getStatus());
-            vdto.setLastError(vr.getLastError());
+            vdto.setLastError(includeInternal ? sanitizeLogMessage(vr.getLastError()) : null);
             dto.setRecoveryVoucher(vdto);
         }
 
@@ -2148,14 +2774,598 @@ public class RefundService {
         Long sId = req.getBooking().getShowtime() != null ? req.getBooking().getShowtime().getShowtimeId() : null;
         Set<Long> seenInc = new HashSet<>();
         for (IncidentReport ir : incidentRepository.findByBooking_BookingIdAndStatus(bId, "VERIFIED")) {
-            if (seenInc.add(ir.getId())) dto.getRelatedIncidents().add(incidentService.mapToDto(ir));
+            if (seenInc.add(ir.getId())) {
+                IncidentResponseDto idto = incidentService.mapToDto(ir);
+                if (!includeInternal) maskInternalIncidentFields(idto);
+                dto.getRelatedIncidents().add(idto);
+            }
         }
         if (sId != null) {
             for (IncidentReport ir : incidentRepository.findByShowtime_ShowtimeIdAndStatus(sId, "VERIFIED")) {
-                if (seenInc.add(ir.getId())) dto.getRelatedIncidents().add(incidentService.mapToDto(ir));
+                if (seenInc.add(ir.getId())) {
+                    IncidentResponseDto idto = incidentService.mapToDto(ir);
+                    if (!includeInternal) maskInternalIncidentFields(idto);
+                    dto.getRelatedIncidents().add(idto);
+                }
             }
         }
+
+        // Evidence files metadata aggregation
+        dto.setEvidenceFiles(buildEvidenceFilesList(req, dto.getCommunications(), dto.getRelatedIncidents(), includeInternal));
+        if (!includeInternal) {
+            dto.setPayoutBlockedReason(null);
+            dto.setAdminTakeoverReason(null);
+            dto.setDeadlineExceptionReason(null);
+            dto.setLimitOverrideReason(null);
+        }
         return dto;
+    }
+
+    private String resolveSlaStatus(RefundRequest req) {
+        if (req == null) return "ON_TIME";
+        String rs = req.getRequestStatus() != null ? req.getRequestStatus().toUpperCase(Locale.ROOT) : "";
+        if (Set.of("COMPLETED", "PAYOUT_SUCCEEDED", "REJECTED", "PAYOUT_REJECTED", "INELIGIBLE", "CANCELLED").contains(rs)) {
+            return "RESOLVED";
+        }
+        if (req.isDeadlineExceeded()) {
+            return req.getDeadlineExceptionBy() != null ? "EXCEPTION_APPROVED" : "OVERDUE";
+        }
+        if (req.getRefundDeadlineAt() != null && req.getRefundDeadlineAt().isBefore(LocalDateTime.now().plusHours(12))) {
+            return "DUE_SOON";
+        }
+        return "ON_TIME";
+    }
+
+    private String sanitizeCustomerTimelineNote(RefundApprovalHistory h) {
+        if (h == null || h.getNote() == null) return null;
+        String action = h.getAction() != null ? h.getAction().toUpperCase(Locale.ROOT) : "";
+        if (action.contains("TAKEOVER") || action.contains("OVERRIDE") || action.contains("FEE")) {
+            return null;
+        }
+        return h.getNote();
+    }
+
+    private String resolveItemFulfillmentStatus(
+            RefundRequestItem item,
+            Map<Long, Ticket> ticketById,
+            Map<Long, BookingFoodItem> foodById,
+            Map<Long, BookingFoodItemComponent> compById) {
+        if (item == null) return "UNKNOWN";
+        if ("APPROVED".equalsIgnoreCase(item.getItemStatus())) {
+            RefundRequest parent = item.getRefundRequest();
+            if (parent != null && Set.of("COMPLETED", "PAYOUT_SUCCEEDED").contains(
+                    parent.getRequestStatus() != null ? parent.getRequestStatus().toUpperCase(Locale.ROOT) : "")) {
+                return "REFUNDED";
+            }
+        }
+        if ("TICKET".equalsIgnoreCase(item.getItemKind()) && item.getTicketId() != null) {
+            Ticket t = ticketById.get(item.getTicketId());
+            if (t != null) {
+                if ("REFUNDED".equalsIgnoreCase(t.getRefundStatus())) return "REFUNDED";
+                if (t.getCheckedInAt() != null || "USED".equalsIgnoreCase(t.getTicketStatus())) return "USED";
+                return t.getTicketStatus() != null ? t.getTicketStatus().toUpperCase(Locale.ROOT) : "VALID";
+            }
+            return "TICKET";
+        }
+        if ("COMBO_COMPONENT".equalsIgnoreCase(item.getItemKind()) && item.getBookingFoodItemComponentId() != null) {
+            BookingFoodItemComponent comp = compById.get(item.getBookingFoodItemComponentId());
+            if (comp != null) {
+                if (comp.getRefundedQuantity() > 0) return "REFUNDED";
+                if (comp.getReplacementAcceptedQuantity() > 0) return "REPLACED";
+                return normalizeFoodDeliveryStatus(comp.getDeliveryStatus());
+            }
+        }
+        if (item.getBookingFoodItemId() != null) {
+            BookingFoodItem food = foodById.get(item.getBookingFoodItemId());
+            if (food != null) {
+                if (food.getRefundedQuantity() > 0) return "REFUNDED";
+                if (food.getReplacementAcceptedQuantity() > 0) return "REPLACED";
+                return normalizeFoodDeliveryStatus(food.getDeliveryStatus());
+            }
+        }
+        return "PENDING";
+    }
+
+    private static String normalizeFoodDeliveryStatus(String raw) {
+        if (raw == null || raw.isBlank() || "PENDING".equalsIgnoreCase(raw)) return "NOT_PREPARED";
+        return raw.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private void populateSiblingItemTotals(
+            RefundRequestDetailDto.RefundItemDto idto,
+            RefundRequestItem currentItem,
+            Long currentRequestId,
+            List<RefundRequest> siblingRequests) {
+        int prevQty = 0;
+        BigDecimal prevCash = BigDecimal.ZERO;
+        BigDecimal reservedCash = BigDecimal.ZERO;
+        for (RefundRequest sib : siblingRequests) {
+            if (sib.getId() == null || sib.getId().equals(currentRequestId)) continue;
+            String sibStatus = sib.getRequestStatus() != null ? sib.getRequestStatus().toUpperCase(Locale.ROOT) : "";
+            String sibPayout = sib.getPayoutStatus() != null ? sib.getPayoutStatus().toUpperCase(Locale.ROOT) : "";
+            boolean isSettled = "COMPLETED".equals(sibStatus) || "PAYOUT_SUCCEEDED".equals(sibStatus) || "SUCCEEDED".equals(sibPayout);
+            boolean isReserved = !isSettled && Set.of("AWAITING_PAYOUT_APPROVAL", "PAYOUT_APPROVED", "PAYOUT_PROCESSING").contains(sibStatus);
+            if (!isSettled && !isReserved) continue;
+            for (RefundRequestItem si : refundRequestItemRepository.findByRefundRequest_IdOrderByIdAsc(sib.getId())) {
+                boolean sameItem = ("TICKET".equalsIgnoreCase(currentItem.getItemKind())
+                        && Objects.equals(currentItem.getTicketId(), si.getTicketId()) && currentItem.getTicketId() != null)
+                        || ("FOOD_ITEM".equalsIgnoreCase(currentItem.getItemKind())
+                        && Objects.equals(currentItem.getBookingFoodItemId(), si.getBookingFoodItemId()) && currentItem.getBookingFoodItemId() != null)
+                        || ("COMBO_COMPONENT".equalsIgnoreCase(currentItem.getItemKind())
+                        && Objects.equals(currentItem.getBookingFoodItemComponentId(), si.getBookingFoodItemComponentId()) && currentItem.getBookingFoodItemComponentId() != null);
+                if (sameItem && "APPROVED".equalsIgnoreCase(si.getItemStatus())) {
+                    BigDecimal cash = si.getApprovedCashAmount() != null ? si.getApprovedCashAmount() : BigDecimal.ZERO;
+                    if (isSettled) {
+                        prevQty += Math.max(0, si.getApprovedQuantity());
+                        prevCash = prevCash.add(cash);
+                    } else {
+                        reservedCash = reservedCash.add(cash);
+                    }
+                }
+            }
+        }
+        idto.setPreviouslyCompensatedQuantity(prevQty);
+        idto.setPreviouslyRefundedCashAmount(prevCash);
+        idto.setActiveReservedCashAmount(reservedCash);
+        BigDecimal netPaid = currentItem.getNetPaidAmount() != null ? currentItem.getNetPaidAmount() : BigDecimal.ZERO;
+        BigDecimal curApproved = currentItem.getApprovedCashAmount() != null ? currentItem.getApprovedCashAmount() : BigDecimal.ZERO;
+        BigDecimal rem = netPaid.subtract(prevCash).subtract(reservedCash).subtract(curApproved);
+        idto.setRemainingRefundableCashAmount(rem.max(BigDecimal.ZERO));
+    }
+
+    private static void maskInternalIncidentFields(IncidentResponseDto idto) {
+        if (idto == null) return;
+        idto.setManagerNote(null);
+        idto.setAdminNote(null);
+        idto.setStaffExplanation(null);
+        idto.setWitnessInfo(null);
+        idto.setManagerFindings(null);
+        idto.setMissingEvidenceNotes(null);
+        idto.setHrAccountabilityStatus(null);
+    }
+
+    private List<RefundRequestDetailDto.EvidenceFileDto> buildEvidenceFilesList(
+            RefundRequest req,
+            List<RefundRequestDetailDto.CommunicationDto> comms,
+            List<IncidentResponseDto> incidents,
+            boolean includeInternal) {
+        List<RefundRequestDetailDto.EvidenceFileDto> list = new ArrayList<>();
+        Set<String> seenUrls = new LinkedHashSet<>();
+        if (refundEvidenceFileRepository != null && req.getId() != null) {
+            for (RefundEvidenceFile f : refundEvidenceFileRepository.findByRefundRequestIdOrderByCreatedAtAsc(req.getId())) {
+                String url = "/api/refunds/evidence/" + f.getStorageName();
+                seenUrls.add(url);
+                seenUrls.add("/api/refunds/public/evidence/" + f.getStorageName());
+                RefundRequestDetailDto.EvidenceFileDto ed = new RefundRequestDetailDto.EvidenceFileDto();
+                ed.setId(f.getId());
+                ed.setFileName(f.getOriginalFilename());
+                ed.setContentType(f.getContentType());
+                ed.setFileSizeBytes(f.getFileSizeBytes());
+                ed.setUploadedByEmail(includeInternal ? f.getUploadedByEmail() : null);
+                ed.setUploadedAt(f.getCreatedAt());
+                ed.setCategory("REFUND_REQUEST");
+                ed.setScanStatus(f.getScanStatus());
+                ed.setUrl(url);
+                list.add(ed);
+            }
+        }
+        if (req.getEvidenceUrl() != null && !req.getEvidenceUrl().isBlank() && seenUrls.add(req.getEvidenceUrl())) {
+            RefundRequestDetailDto.EvidenceFileDto ed = new RefundRequestDetailDto.EvidenceFileDto();
+            ed.setFileName(extractNameFromUrl(req.getEvidenceUrl()));
+            ed.setContentType(inferMimeFromUrl(req.getEvidenceUrl()));
+            ed.setUploadedByEmail(includeInternal ? req.getPurchaseEmail() : null);
+            ed.setUploadedAt(req.getCreatedAt());
+            ed.setCategory("INITIAL_EVIDENCE");
+            ed.setScanStatus("CLEAN");
+            ed.setUrl(req.getEvidenceUrl());
+            list.add(ed);
+        }
+        for (RefundRequestDetailDto.CommunicationDto c : comms) {
+            if (c.getAttachmentUrl() != null && !c.getAttachmentUrl().isBlank() && seenUrls.add(c.getAttachmentUrl())) {
+                RefundRequestDetailDto.EvidenceFileDto ed = new RefundRequestDetailDto.EvidenceFileDto();
+                ed.setFileName(extractNameFromUrl(c.getAttachmentUrl()));
+                ed.setContentType(inferMimeFromUrl(c.getAttachmentUrl()));
+                ed.setUploadedByEmail(c.getSenderName());
+                ed.setUploadedAt(c.getCreatedAt());
+                ed.setCategory("CUSTOMER_REPLY");
+                ed.setScanStatus("CLEAN");
+                ed.setUrl(c.getAttachmentUrl());
+                list.add(ed);
+            }
+        }
+        for (IncidentResponseDto inc : incidents) {
+            if (inc.getEvidenceUrl() != null && !inc.getEvidenceUrl().isBlank() && seenUrls.add(inc.getEvidenceUrl())) {
+                RefundRequestDetailDto.EvidenceFileDto ed = new RefundRequestDetailDto.EvidenceFileDto();
+                ed.setFileName(extractNameFromUrl(inc.getEvidenceUrl()));
+                ed.setContentType(inferMimeFromUrl(inc.getEvidenceUrl()));
+                ed.setUploadedAt(inc.getManagerDecidedAt() != null ? inc.getManagerDecidedAt() : inc.getCreatedAt());
+                ed.setCategory("INCIDENT_EVIDENCE");
+                ed.setScanStatus("VERIFIED");
+                ed.setUrl(inc.getEvidenceUrl());
+                list.add(ed);
+            }
+        }
+        return list;
+    }
+
+    private static String extractNameFromUrl(String url) {
+        if (url == null) return "evidence";
+        int idx = url.lastIndexOf('/');
+        return idx >= 0 && idx < url.length() - 1 ? url.substring(idx + 1) : url;
+    }
+
+    private static String inferMimeFromUrl(String url) {
+        if (url == null) return "application/octet-stream";
+        String low = url.toLowerCase(Locale.ROOT);
+        if (low.endsWith(".pdf")) return "application/pdf";
+        if (low.endsWith(".png")) return "image/png";
+        if (low.endsWith(".webp")) return "image/webp";
+        return "image/jpeg";
+    }
+
+    @PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")
+    @Transactional(readOnly = true)
+    public Map<String, Object> getCustomerProfileContextForRefund(Long refundRequestId, Long actorUserId) {
+        RefundRequest req = refundRequestRepository.findById(refundRequestId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Refund request not found."));
+        Long reqCinemaId = req.getCinema() != null ? req.getCinema().getCinemaId() : null;
+        User actor = requireManagerOrAdminRead(actorUserId, reqCinemaId);
+        boolean isAdmin = "ADMIN".equalsIgnoreCase(actor.getRole());
+
+        User customer = req.getCustomerUser();
+        Long customerUserId = customer != null ? customer.getUserId() : null;
+        String email = customer != null ? customer.getEmail() : req.getPurchaseEmail();
+
+        List<Booking> bookings = customerUserId != null
+                ? bookingRepository.findByUser_UserIdOrderByBookedAtDesc(customerUserId)
+                : List.of();
+        if (!isAdmin && actor.getCinemaId() != null) {
+            bookings = bookings.stream()
+                    .filter(b -> b.getCinema() != null && actor.getCinemaId().equals(b.getCinema().getCinemaId()))
+                    .toList();
+        }
+
+        List<RefundRequest> refunds = customerUserId != null
+                ? refundRequestRepository.findByCustomerUser_UserIdOrderByCreatedAtDesc(customerUserId)
+                : (email != null ? refundRequestRepository.findByPurchaseEmailIgnoreCaseOrderByCreatedAtDesc(email) : List.of());
+        if (!isAdmin && actor.getCinemaId() != null) {
+            refunds = refunds.stream()
+                    .filter(r -> r.getCinema() != null && actor.getCinemaId().equals(r.getCinema().getCinemaId()))
+                    .toList();
+        }
+
+        long completedRefunds = refunds.stream()
+                .filter(r -> Set.of("COMPLETED", "PAYOUT_SUCCEEDED").contains(
+                        r.getRequestStatus() != null ? r.getRequestStatus().toUpperCase(Locale.ROOT) : ""))
+                .count();
+        long rejectedRefunds = refunds.stream()
+                .filter(r -> Set.of("REJECTED", "PAYOUT_REJECTED", "INELIGIBLE").contains(
+                        r.getRequestStatus() != null ? r.getRequestStatus().toUpperCase(Locale.ROOT) : ""))
+                .count();
+
+        List<Map<String, Object>> relatedRefundRows = refunds.stream().limit(15).map(r -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", r.getId());
+            m.put("requestCode", r.getRequestCode());
+            m.put("bookingCode", r.getBooking() != null ? r.getBooking().getBookingCode() : r.getSubmittedOrderCode());
+            m.put("cinemaName", r.getCinema() != null ? r.getCinema().getCinemaName() : null);
+            m.put("requestedCashTotal", r.getRequestedCashTotal());
+            m.put("approvedCashTotal", r.getApprovedCashTotal());
+            m.put("requestStatus", r.getRequestStatus());
+            m.put("payoutStatus", r.getPayoutStatus());
+            m.put("createdAt", r.getCreatedAt());
+            return m;
+        }).toList();
+
+        List<Map<String, Object>> appealRows = new ArrayList<>();
+        if (refundAppealRepository != null) {
+            List<RefundAppeal> appeals = refundAppealRepository.findAppealsForQueue(
+                    isAdmin ? null : actor.getCinemaId(), null);
+            for (RefundAppeal a : appeals) {
+                boolean matchesCustomer = (customerUserId != null && a.getCustomerUser() != null && customerUserId.equals(a.getCustomerUser().getUserId()))
+                        || (email != null && email.equalsIgnoreCase(a.getPurchaseEmail()));
+                if (!matchesCustomer) continue;
+                Map<String, Object> am = new LinkedHashMap<>();
+                am.put("id", a.getId());
+                am.put("appealCode", a.getAppealCode());
+                am.put("refundRequestCode", a.getRefundRequest() != null ? a.getRefundRequest().getRequestCode() : null);
+                am.put("status", a.getStatus());
+                am.put("submittedAt", a.getSubmittedAt());
+                am.put("appealReason", a.getAppealReason());
+                appealRows.add(am);
+            }
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("customerUserId", customerUserId);
+        out.put("fullName", customer != null ? customer.getFullName() : req.getCustomerName());
+        out.put("email", email);
+        out.put("phone", customer != null ? customer.getPhone() : req.getCustomerPhone());
+        out.put("accountStatus", customer != null ? customer.getAccountStatus() : "GUEST");
+        out.put("createdAt", customer != null ? customer.getCreatedAt() : req.getCreatedAt());
+        out.put("bookingCount", bookings.size());
+        out.put("refundCount", refunds.size());
+        out.put("completedRefundCount", completedRefunds);
+        out.put("rejectedRefundCount", rejectedRefunds);
+        out.put("appealCount", appealRows.size());
+        out.put("relatedRefunds", relatedRefundRows);
+        out.put("appeals", appealRows);
+        return out;
+    }
+
+    @PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")
+    @Transactional(readOnly = true)
+    public Map<String, Object> getBookingDetailsContextForRefund(Long refundRequestId, Long actorUserId) {
+        RefundRequest req = refundRequestRepository.findById(refundRequestId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Refund request not found."));
+        Long reqCinemaId = req.getCinema() != null ? req.getCinema().getCinemaId() : null;
+        requireManagerOrAdminRead(actorUserId, reqCinemaId);
+
+        Booking b = req.getBooking();
+        if (b == null) {
+            throw new BusinessException(HttpStatus.NOT_FOUND, "BOOKING_NOT_FOUND", "Booking not found for this refund request.");
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("bookingId", b.getBookingId());
+        out.put("bookingCode", b.getBookingCode());
+        out.put("bookingStatus", b.getBookingStatus());
+        out.put("orderType", b.getOrderType());
+        out.put("bookingChannel", b.getBookingChannel());
+        out.put("bookedAt", b.getBookedAt());
+        out.put("confirmedAt", b.getConfirmedAt());
+        out.put("cinemaName", req.getCinema() != null ? req.getCinema().getCinemaName() : (b.getCinema() != null ? b.getCinema().getCinemaName() : null));
+        out.put("voucherCode", b.getVoucherCodeSnapshot());
+        out.put("discountAmount", b.getDiscountAmount());
+        out.put("ticketSubtotal", b.getTicketSubtotal());
+        out.put("foodSubtotal", b.getFoodSubtotal());
+        out.put("serviceFee", b.getServiceFee());
+        out.put("totalAmount", b.getTotalAmount());
+
+        if (b.getShowtime() != null) {
+            out.put("showtimeId", b.getShowtime().getShowtimeId());
+            out.put("showtimeStartAt", b.getShowtime().getStartAt());
+            out.put("movieTitle", b.getShowtime().getMovie() != null ? b.getShowtime().getMovie().getTitle() : null);
+            out.put("roomName", b.getShowtime().getRoom() != null ? b.getShowtime().getRoom().getRoomName() : null);
+        }
+
+        paymentRepository.findFirstByBooking_BookingIdAndPaymentStatusOrderByPaymentIdDesc(b.getBookingId(), "PAID")
+                .ifPresent(pay -> {
+                    Map<String, Object> pm = new LinkedHashMap<>();
+                    pm.put("paymentId", pay.getPaymentId());
+                    pm.put("orderCode", pay.getOrderCode());
+                    pm.put("amount", pay.getAmount());
+                    pm.put("paymentMethod", pay.getPaymentMethod());
+                    pm.put("paymentStatus", pay.getPaymentStatus());
+                    pm.put("paidAt", pay.getPaidAt());
+                    out.put("payment", pm);
+                });
+
+        List<String> seats = b.getBookingSeats() != null
+                ? b.getBookingSeats().stream().map(BookingSeat::getSeatLabelSnapshot).filter(Objects::nonNull).toList()
+                : List.of();
+        out.put("seats", seats);
+
+        List<Ticket> tickets = ticketRepository != null ? ticketRepository.findByBooking_BookingId(b.getBookingId()) : List.of();
+        List<Map<String, Object>> ticketRows = tickets.stream().map(t -> {
+            Map<String, Object> tm = new LinkedHashMap<>();
+            tm.put("ticketId", t.getTicketId());
+            tm.put("ticketCode", t.getTicketCode());
+            tm.put("grossPrice", t.getGrossPrice());
+            tm.put("discountAllocated", t.getDiscountAllocated());
+            tm.put("netPaidAmount", t.getNetPaidAmount());
+            tm.put("ticketStatus", t.getTicketStatus());
+            tm.put("refundStatus", t.getRefundStatus());
+            tm.put("checkedInAt", t.getCheckedInAt());
+            return tm;
+        }).toList();
+        out.put("tickets", ticketRows);
+
+        List<BookingFoodItem> foods = bookingFoodItemRepository != null ? bookingFoodItemRepository.findByBooking_BookingId(b.getBookingId()) : List.of();
+        List<Map<String, Object>> fnbRows = foods.stream().map(f -> {
+            Map<String, Object> fm = new LinkedHashMap<>();
+            fm.put("id", f.getId());
+            fm.put("itemType", f.getItemType());
+            fm.put("productName", f.getProductNameSnapshot());
+            fm.put("variantName", f.getVariantNameSnapshot());
+            fm.put("quantity", f.getQuantity());
+            fm.put("subtotal", f.getSubtotal());
+            fm.put("discountAllocated", f.getDiscountAllocated());
+            fm.put("netPaidAmount", f.getNetPaidAmount());
+            fm.put("deliveryStatus", normalizeFoodDeliveryStatus(f.getDeliveryStatus()));
+            fm.put("deliveredQuantity", f.getDeliveredQuantity());
+            fm.put("refundedQuantity", f.getRefundedQuantity());
+            fm.put("replacementAcceptedQuantity", f.getReplacementAcceptedQuantity());
+            if (componentRepository != null) {
+                List<Map<String, Object>> comps = componentRepository.findByBookingFoodItem_Id(f.getId()).stream().map(c -> {
+                    Map<String, Object> cm = new LinkedHashMap<>();
+                    cm.put("id", c.getId());
+                    cm.put("componentName", c.getComponentNameSnapshot());
+                    cm.put("variantName", c.getVariantNameSnapshot());
+                    cm.put("totalQuantity", c.getTotalQuantity());
+                    cm.put("allocatedSubtotal", c.getAllocatedSubtotal());
+                    cm.put("discountAllocated", c.getDiscountAllocated());
+                    cm.put("netPaidAmount", c.getNetPaidAmount());
+                    cm.put("deliveryStatus", normalizeFoodDeliveryStatus(c.getDeliveryStatus()));
+                    cm.put("refundedQuantity", c.getRefundedQuantity());
+                    cm.put("replacementAcceptedQuantity", c.getReplacementAcceptedQuantity());
+                    return cm;
+                }).toList();
+                fm.put("components", comps);
+            }
+            return fm;
+        }).toList();
+        out.put("fnbItems", fnbRows);
+        return out;
+    }
+
+    @PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getActivityTimelineForRefund(
+            Long refundRequestId,
+            String category,
+            String search,
+            LocalDateTime fromDate,
+            LocalDateTime toDate,
+            Long actorUserId) {
+        RefundRequest req = refundRequestRepository.findById(refundRequestId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Refund request not found."));
+        Long reqCinemaId = req.getCinema() != null ? req.getCinema().getCinemaId() : null;
+        requireManagerOrAdminRead(actorUserId, reqCinemaId);
+
+        List<Map<String, Object>> events = new ArrayList<>();
+        for (RefundApprovalHistory h : historyRepository.findByRefundRequest_IdOrderByCreatedAtAsc(req.getId())) {
+            String action = h.getAction() != null ? h.getAction().toUpperCase(Locale.ROOT) : "SYSTEM_EVENT";
+            String role = h.getActorRole() != null ? h.getActorRole().toUpperCase(Locale.ROOT) : "SYSTEM";
+            String cat = "SYSTEM";
+            if ("CUSTOMER".equals(role) || "PUBLIC".equals(role)) cat = "CUSTOMER";
+            else if ("MANAGER".equals(role) || "ADMIN".equals(role) || "STAFF".equals(role)) cat = "OPERATOR";
+            if (action.contains("PAYOUT") || action.contains("PAYOS")) cat = "PAYOS";
+            if (action.contains("INCIDENT")) cat = "INCIDENT";
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("category", cat);
+            m.put("eventName", h.getAction());
+            m.put("actor", h.getActorUser() != null ? h.getActorUser().getFullName() : role);
+            m.put("actorRole", role);
+            m.put("previousState", h.getPreviousStatus());
+            m.put("newState", h.getNewStatus());
+            m.put("reason", h.getNote());
+            m.put("reference", req.getRequestCode());
+            m.put("timestamp", h.getCreatedAt());
+            events.add(m);
+        }
+        if (auditLogRepository != null) {
+            for (RefundAuditLog a : auditLogRepository.findByRefundRequestIdOrderByCreatedAtDesc(req.getId())) {
+                String ev = a.getEventType() != null ? a.getEventType().toUpperCase(Locale.ROOT) : "AUDIT";
+                String cat = ev.contains("PAYOUT") || ev.contains("PAYOS") ? "PAYOS"
+                        : (ev.contains("EMAIL") ? "EMAIL" : (ev.contains("INCIDENT") ? "INCIDENT" : "SYSTEM"));
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("category", cat);
+                m.put("eventName", a.getEventType());
+                m.put("actor", a.getActorUserId() != null ? "User #" + a.getActorUserId() : "SYSTEM");
+                m.put("actorRole", a.getActorRole() != null ? a.getActorRole() : "SYSTEM");
+                m.put("previousState", null);
+                m.put("newState", null);
+                m.put("reason", a.getDetailsJson());
+                m.put("reference", a.getEntityType() + "#" + a.getEntityId());
+                m.put("timestamp", a.getCreatedAt());
+                events.add(m);
+            }
+        }
+        for (PayOsPayoutTransaction tx : payoutRepository.findByRefundRequest_IdOrderByAttemptCountDesc(req.getId())) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("category", "PAYOS");
+            m.put("eventName", "PAYOUT_ATTEMPT_" + tx.getAttemptCount() + "_" + tx.getStatus());
+            m.put("actor", tx.getInitiatedBy() != null ? "User #" + tx.getInitiatedBy() : "PAYOS");
+            m.put("actorRole", "PAYOS");
+            m.put("previousState", null);
+            m.put("newState", tx.getStatus());
+            m.put("reason", tx.getErrorMessage() != null ? tx.getErrorMessage() : tx.getPayosResponseDesc());
+            m.put("reference", tx.getReferenceId() + (tx.getPayosPayoutId() != null ? " / " + tx.getPayosPayoutId() : ""));
+            m.put("timestamp", tx.getSucceededAt() != null ? tx.getSucceededAt() : (tx.getFailedAt() != null ? tx.getFailedAt() : tx.getInitiatedAt()));
+            events.add(m);
+        }
+        if (emailOutboxRepository != null) {
+            for (EmailOutbox em : emailOutboxRepository.findByRefundRequestIdOrderByCreatedAtDescIdDesc(req.getId())) {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("category", "EMAIL");
+                m.put("eventName", "EMAIL_" + em.getEmailType() + "_" + em.getStatus());
+                m.put("actor", "EmailOutbox");
+                m.put("actorRole", "SYSTEM");
+                m.put("previousState", null);
+                m.put("newState", em.getStatus());
+                m.put("reason", em.getLastError() != null ? sanitizeLogMessage(em.getLastError()) : em.getSubject());
+                m.put("reference", "Outbox #" + em.getId());
+                m.put("timestamp", em.getSentAt() != null ? em.getSentAt() : em.getCreatedAt());
+                events.add(m);
+            }
+        }
+        for (RefundCommunication c : communicationRepository.findByRefundRequest_IdOrderByCreatedAtAsc(req.getId())) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("category", "CUSTOMER".equalsIgnoreCase(c.getSenderType()) ? "CUSTOMER" : "OPERATOR");
+            m.put("eventName", "MESSAGE_" + c.getSenderType());
+            m.put("actor", c.getSenderName() != null ? c.getSenderName() : c.getSenderType());
+            m.put("actorRole", c.getSenderType());
+            m.put("previousState", null);
+            m.put("newState", null);
+            m.put("reason", c.getMessage());
+            m.put("reference", c.getAttachmentUrl() != null ? "Attachment" : "Message");
+            m.put("timestamp", c.getCreatedAt());
+            events.add(m);
+        }
+
+        String catFilter = (category != null && !category.isBlank() && !"ALL".equalsIgnoreCase(category))
+                ? category.trim().toUpperCase(Locale.ROOT)
+                : null;
+        String q = (search != null && !search.isBlank()) ? search.trim().toLowerCase(Locale.ROOT) : null;
+
+        return events.stream()
+                .filter(e -> catFilter == null || catFilter.equalsIgnoreCase(String.valueOf(e.get("category"))))
+                .filter(e -> {
+                    LocalDateTime ts = (LocalDateTime) e.get("timestamp");
+                    if (fromDate != null && (ts == null || ts.isBefore(fromDate))) return false;
+                    if (toDate != null && (ts == null || ts.isAfter(toDate))) return false;
+                    return true;
+                })
+                .filter(e -> {
+                    if (q == null) return true;
+                    String blob = (String.valueOf(e.get("eventName")) + " " + String.valueOf(e.get("actor")) + " "
+                            + String.valueOf(e.get("reason")) + " " + String.valueOf(e.get("reference"))).toLowerCase(Locale.ROOT);
+                    return blob.contains(q);
+                })
+                .sorted((a, b) -> {
+                    LocalDateTime ta = (LocalDateTime) a.get("timestamp");
+                    LocalDateTime tb = (LocalDateTime) b.get("timestamp");
+                    if (ta == null && tb == null) return 0;
+                    if (ta == null) return 1;
+                    if (tb == null) return -1;
+                    return tb.compareTo(ta);
+                })
+                .toList();
+    }
+
+    @PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")
+    @Transactional(readOnly = true)
+    public String exportRefundsCsv(
+            Long cinemaId, String status, String payoutStatus,
+            String reasonCategory, String verifier,
+            BigDecimal minAmount, BigDecimal maxAmount,
+            LocalDateTime fromDate, LocalDateTime toDate,
+            String itemCategory, Boolean hasIncident,
+            String refundMethod, String appealStatus,
+            String sortBy, String sortDir,
+            String search, Long actorUserId) {
+        Page<RefundRequestDetailDto> page = listRefundRequestsFiltered(
+                cinemaId, status, payoutStatus, reasonCategory, verifier,
+                minAmount, maxAmount, fromDate, toDate, itemCategory, hasIncident,
+                refundMethod, appealStatus, sortBy, sortDir, search, 0, 50, actorUserId);
+        StringBuilder sb = new StringBuilder();
+        sb.append("RefundCode,BookingCode,Customer,Email,Cinema,Reason,RequestedVND,ApprovedVND,RefundStatus,PayoutStatus,EmailStatus,Operator,CreatedAt\n");
+        for (RefundRequestDetailDto d : page.getContent()) {
+            sb.append(csvCell(d.getRequestCode())).append(',')
+              .append(csvCell(d.getBookingCode())).append(',')
+              .append(csvCell(d.getCustomerName())).append(',')
+              .append(csvCell(d.getPurchaseEmail())).append(',')
+              .append(csvCell(d.getCinemaName())).append(',')
+              .append(csvCell(d.getReasonCategory())).append(',')
+              .append(d.getRequestedCashTotal() != null ? PurchaseSnapshotService.toVndLong(d.getRequestedCashTotal()) : 0L).append(',')
+              .append(d.getApprovedCashTotal() != null ? PurchaseSnapshotService.toVndLong(d.getApprovedCashTotal()) : 0L).append(',')
+              .append(csvCell(d.getRequestStatus())).append(',')
+              .append(csvCell(d.getPayoutStatus())).append(',')
+              .append(csvCell(d.getEmailDeliveryStatus())).append(',')
+              .append(csvCell(d.getCurrentOperationalOwner())).append(',')
+              .append(csvCell(d.getCreatedAt() != null ? d.getCreatedAt().toString() : ""))
+              .append('\n');
+        }
+        return sb.toString();
+    }
+
+    private static String csvCell(String val) {
+        if (val == null) return "\"\"";
+        String clean = val.replace("\r", " ").replace("\n", " ");
+        if (!clean.isEmpty() && "=+-@\t".indexOf(clean.charAt(0)) >= 0) {
+            clean = "'" + clean;
+        }
+        return "\"" + clean.replace("\"", "\"\"") + "\"";
     }
 
     private RefundRequestDetailDto.PayoutSummaryDto mapToPayoutSummaryDto(PayOsPayoutTransaction tx) {

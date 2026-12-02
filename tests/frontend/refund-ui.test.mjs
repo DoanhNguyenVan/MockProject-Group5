@@ -375,12 +375,12 @@ test('staff food KDS skips background auto-refresh when modal, scan filter, focu
 });
 
 test('admin payout queue supports partial 3/5 selection, live VND total, batch preview/confirm, independent result panel, and distinct payout stages', async () => {
-  assert.equal(formatPayoutStage('PAYOUT_APPROVED').label, 'Đã phê duyệt');
-  assert.equal(formatPayoutStage('DISPATCHED').label, 'Đã gửi lệnh');
-  assert.equal(formatPayoutStage('PROCESSING').label, 'Đang xử lý');
-  assert.equal(formatPayoutStage('SUCCEEDED').label, 'Thành công');
-  assert.equal(formatPayoutStage('FAILED').label, 'Thất bại');
-  assert.equal(formatPayoutStage('UNKNOWN_OUTCOME').label, 'Chưa xác định kết quả');
+  assert.equal(formatPayoutStage('PAYOUT_APPROVED').label, 'Payout Approved');
+  assert.equal(formatPayoutStage('DISPATCHED').label, 'Submitted');
+  assert.equal(formatPayoutStage('PROCESSING').label, 'Processing');
+  assert.equal(formatPayoutStage('SUCCEEDED').label, 'Succeeded');
+  assert.equal(formatPayoutStage('FAILED').label, 'Failed');
+  assert.equal(formatPayoutStage('UNKNOWN_OUTCOME').label, 'Unknown Outcome');
 
   const doc = createFakeDocument({
     refundOpsRoot: 'div',
@@ -854,13 +854,13 @@ test('refund-ops displays bankNote & savedBankAccountId and calls hold-for-rever
     await new Promise(r => setTimeout(r, 20));
     const row = doc.elements.opsPayoutQueueBody.children[0];
     const actBtns = row.children[7].children[0].children;
-    const detailBtn = actBtns.find(b => b.textContent === 'Chi tiết');
+    const detailBtn = actBtns.find(b => b.textContent === 'Details');
     detailBtn.click();
     await new Promise(r => setTimeout(r, 20));
     assert.match(doc.elements.opsRefundDetailPanel.textContent, /CN Cau Giay/);
-    assert.match(doc.elements.opsRefundDetailPanel.textContent, /TK đã lưu #77/);
+    assert.match(doc.elements.opsRefundDetailPanel.textContent, /Saved Account #77/);
 
-    const holdBtn = actBtns.find(b => b.textContent === 'Tạm dừng & Yêu cầu xác minh lại TK');
+    const holdBtn = actBtns.find(b => b.textContent === 'Hold for Bank Re-verification');
     assert.ok(holdBtn);
     holdBtn.click();
     await new Promise(r => setTimeout(r, 20));
@@ -914,9 +914,9 @@ test('refund-ops Payout History & Detail supports confirm-failed ONLY on MANUAL_
     assert.equal(rows.length, 2);
     const procBtns = rows[0].children[6].children[0].children;
     const succBtns = rows[1].children[6].children[0].children;
-    const failBtn = procBtns.find(b => b.textContent === 'Xác nhận thất bại');
+    const failBtn = procBtns.find(b => b.textContent === 'Confirm Failed');
     assert.ok(failBtn, 'MANUAL_RECONCILE_REQUIRED / PROCESSING row should expose confirm-failed button');
-    assert.equal(succBtns.find(b => b.textContent === 'Xác nhận thất bại'), undefined, 'SUCCEEDED row must NOT expose confirm-failed');
+    assert.equal(succBtns.find(b => b.textContent === 'Confirm Failed'), undefined, 'SUCCEEDED row must NOT expose confirm-failed');
 
     failBtn.click();
     await new Promise(r => setTimeout(r, 20));

@@ -1,6 +1,7 @@
 package com.boxcinema.common.entity;
 
 import jakarta.persistence.*;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
@@ -117,6 +118,90 @@ public class IncidentReport {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt = LocalDateTime.now();
 
+    @Column(name = "cause_classification", length = 50)
+    private String causeClassification;
+
+    @Column(name = "affected_product_label", length = 200)
+    private String affectedProductLabel;
+
+    @Column(name = "implicated_staff_user_id")
+    private Long implicatedStaffUserId;
+
+    @Column(name = "implicated_staff_name_snapshot", length = 150)
+    private String implicatedStaffNameSnapshot;
+
+    @Column(name = "implicated_staff_role_snapshot", length = 50)
+    private String implicatedStaffRoleSnapshot;
+
+    @Column(name = "shift_info", length = 120)
+    private String shiftInfo;
+
+    @Column(name = "pos_transaction_ref", length = 120)
+    private String posTransactionRef;
+
+    @Column(name = "order_created_at_snapshot")
+    private LocalDateTime orderCreatedAtSnapshot;
+
+    @Column(name = "preparation_time_snapshot")
+    private LocalDateTime preparationTimeSnapshot;
+
+    @Column(name = "delivery_time_snapshot")
+    private LocalDateTime deliveryTimeSnapshot;
+
+    @Column(name = "staff_explanation", columnDefinition = "TEXT")
+    private String staffExplanation;
+
+    @Column(name = "staff_explanation_requested_at")
+    private LocalDateTime staffExplanationRequestedAt;
+
+    @Column(name = "staff_explanation_submitted_at")
+    private LocalDateTime staffExplanationSubmittedAt;
+
+    @Column(name = "witness_info", columnDefinition = "TEXT")
+    private String witnessInfo;
+
+    @Column(name = "manager_findings", columnDefinition = "TEXT")
+    private String managerFindings;
+
+    @Column(name = "compensation_decision", length = 60)
+    private String compensationDecision;
+
+    @Column(name = "linked_refund_request_id")
+    private Long linkedRefundRequestId;
+
+    @Column(name = "missing_evidence_notes", columnDefinition = "TEXT")
+    private String missingEvidenceNotes;
+
+    @Column(name = "hr_accountability_status", length = 40)
+    private String hrAccountabilityStatus;
+
+    @Column(name = "discovered_at")
+    private LocalDateTime discoveredAt;
+
+    @Column(name = "confirmed_at")
+    private LocalDateTime confirmedAt;
+
+    @Column(name = "confirmed_by_user_id")
+    private Long confirmedByUserId;
+
+    @Column(name = "customer_facing_explanation", columnDefinition = "TEXT")
+    private String customerFacingExplanation;
+
+    @Column(name = "responsible_department", length = 80)
+    private String responsibleDepartment;
+
+    @Column(name = "mass_incident_lifecycle_status", length = 40)
+    private String massIncidentLifecycleStatus;
+
+    @Column(name = "first_notice_sent_at")
+    private LocalDateTime firstNoticeSentAt;
+
+    @Column(name = "notice_minutes_before_showtime")
+    private Integer noticeMinutesBeforeShowtime;
+
+    @Column(name = "internal_waste_cost_vnd", nullable = false, precision = 12, scale = 2)
+    private BigDecimal internalWasteCostVnd = BigDecimal.ZERO;
+
     @PrePersist
     public void onCreate() {
         LocalDateTime now = LocalDateTime.now();
@@ -231,4 +316,88 @@ public class IncidentReport {
 
     public LocalDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
+
+    public String getCauseClassification() { return causeClassification; }
+    public void setCauseClassification(String causeClassification) { this.causeClassification = causeClassification; }
+
+    public String getAffectedProductLabel() { return affectedProductLabel; }
+    public void setAffectedProductLabel(String affectedProductLabel) { this.affectedProductLabel = affectedProductLabel; }
+
+    public Long getImplicatedStaffUserId() { return implicatedStaffUserId; }
+    public void setImplicatedStaffUserId(Long implicatedStaffUserId) { this.implicatedStaffUserId = implicatedStaffUserId; }
+
+    public String getImplicatedStaffNameSnapshot() { return implicatedStaffNameSnapshot; }
+    public void setImplicatedStaffNameSnapshot(String implicatedStaffNameSnapshot) { this.implicatedStaffNameSnapshot = implicatedStaffNameSnapshot; }
+
+    public String getImplicatedStaffRoleSnapshot() { return implicatedStaffRoleSnapshot; }
+    public void setImplicatedStaffRoleSnapshot(String implicatedStaffRoleSnapshot) { this.implicatedStaffRoleSnapshot = implicatedStaffRoleSnapshot; }
+
+    public String getShiftInfo() { return shiftInfo; }
+    public void setShiftInfo(String shiftInfo) { this.shiftInfo = shiftInfo; }
+
+    public String getPosTransactionRef() { return posTransactionRef; }
+    public void setPosTransactionRef(String posTransactionRef) { this.posTransactionRef = posTransactionRef; }
+
+    public LocalDateTime getOrderCreatedAtSnapshot() { return orderCreatedAtSnapshot; }
+    public void setOrderCreatedAtSnapshot(LocalDateTime orderCreatedAtSnapshot) { this.orderCreatedAtSnapshot = orderCreatedAtSnapshot; }
+
+    public LocalDateTime getPreparationTimeSnapshot() { return preparationTimeSnapshot; }
+    public void setPreparationTimeSnapshot(LocalDateTime preparationTimeSnapshot) { this.preparationTimeSnapshot = preparationTimeSnapshot; }
+
+    public LocalDateTime getDeliveryTimeSnapshot() { return deliveryTimeSnapshot; }
+    public void setDeliveryTimeSnapshot(LocalDateTime deliveryTimeSnapshot) { this.deliveryTimeSnapshot = deliveryTimeSnapshot; }
+
+    public String getStaffExplanation() { return staffExplanation; }
+    public void setStaffExplanation(String staffExplanation) { this.staffExplanation = staffExplanation; }
+
+    public LocalDateTime getStaffExplanationRequestedAt() { return staffExplanationRequestedAt; }
+    public void setStaffExplanationRequestedAt(LocalDateTime staffExplanationRequestedAt) { this.staffExplanationRequestedAt = staffExplanationRequestedAt; }
+
+    public LocalDateTime getStaffExplanationSubmittedAt() { return staffExplanationSubmittedAt; }
+    public void setStaffExplanationSubmittedAt(LocalDateTime staffExplanationSubmittedAt) { this.staffExplanationSubmittedAt = staffExplanationSubmittedAt; }
+
+    public String getWitnessInfo() { return witnessInfo; }
+    public void setWitnessInfo(String witnessInfo) { this.witnessInfo = witnessInfo; }
+
+    public String getManagerFindings() { return managerFindings; }
+    public void setManagerFindings(String managerFindings) { this.managerFindings = managerFindings; }
+
+    public String getCompensationDecision() { return compensationDecision; }
+    public void setCompensationDecision(String compensationDecision) { this.compensationDecision = compensationDecision; }
+
+    public Long getLinkedRefundRequestId() { return linkedRefundRequestId; }
+    public void setLinkedRefundRequestId(Long linkedRefundRequestId) { this.linkedRefundRequestId = linkedRefundRequestId; }
+
+    public String getMissingEvidenceNotes() { return missingEvidenceNotes; }
+    public void setMissingEvidenceNotes(String missingEvidenceNotes) { this.missingEvidenceNotes = missingEvidenceNotes; }
+
+    public String getHrAccountabilityStatus() { return hrAccountabilityStatus; }
+    public void setHrAccountabilityStatus(String hrAccountabilityStatus) { this.hrAccountabilityStatus = hrAccountabilityStatus; }
+
+    public LocalDateTime getDiscoveredAt() { return discoveredAt; }
+    public void setDiscoveredAt(LocalDateTime discoveredAt) { this.discoveredAt = discoveredAt; }
+
+    public LocalDateTime getConfirmedAt() { return confirmedAt; }
+    public void setConfirmedAt(LocalDateTime confirmedAt) { this.confirmedAt = confirmedAt; }
+
+    public Long getConfirmedByUserId() { return confirmedByUserId; }
+    public void setConfirmedByUserId(Long confirmedByUserId) { this.confirmedByUserId = confirmedByUserId; }
+
+    public String getCustomerFacingExplanation() { return customerFacingExplanation; }
+    public void setCustomerFacingExplanation(String customerFacingExplanation) { this.customerFacingExplanation = customerFacingExplanation; }
+
+    public String getResponsibleDepartment() { return responsibleDepartment; }
+    public void setResponsibleDepartment(String responsibleDepartment) { this.responsibleDepartment = responsibleDepartment; }
+
+    public String getMassIncidentLifecycleStatus() { return massIncidentLifecycleStatus; }
+    public void setMassIncidentLifecycleStatus(String massIncidentLifecycleStatus) { this.massIncidentLifecycleStatus = massIncidentLifecycleStatus; }
+
+    public LocalDateTime getFirstNoticeSentAt() { return firstNoticeSentAt; }
+    public void setFirstNoticeSentAt(LocalDateTime firstNoticeSentAt) { this.firstNoticeSentAt = firstNoticeSentAt; }
+
+    public Integer getNoticeMinutesBeforeShowtime() { return noticeMinutesBeforeShowtime; }
+    public void setNoticeMinutesBeforeShowtime(Integer noticeMinutesBeforeShowtime) { this.noticeMinutesBeforeShowtime = noticeMinutesBeforeShowtime; }
+
+    public BigDecimal getInternalWasteCostVnd() { return internalWasteCostVnd; }
+    public void setInternalWasteCostVnd(BigDecimal internalWasteCostVnd) { this.internalWasteCostVnd = internalWasteCostVnd; }
 }

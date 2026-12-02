@@ -79,13 +79,16 @@ public class RefundEvidenceApiController {
         Resource resource = evidenceStorageService.authorizeAndLoadEvidence(filename, actor, clientIp);
         String lower = filename.toLowerCase(Locale.ROOT);
         MediaType mediaType = lower.endsWith(".png") ? MediaType.IMAGE_PNG
-                : (lower.endsWith(".webp") ? MediaType.parseMediaType("image/webp") : MediaType.IMAGE_JPEG);
+                : (lower.endsWith(".webp") ? MediaType.parseMediaType("image/webp")
+                : (lower.endsWith(".pdf") ? MediaType.APPLICATION_PDF : MediaType.IMAGE_JPEG));
         return ResponseEntity.ok()
                 .contentType(mediaType)
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + filename + "\"")
                 .header("X-Content-Type-Options", "nosniff")
                 .header("Cache-Control", "private, no-store, max-age=0")
-                .header("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'none'; sandbox")
+                .header("Content-Security-Policy", lower.endsWith(".pdf")
+                        ? "default-src 'none'; object-src 'self'; sandbox"
+                        : "default-src 'none'; img-src 'self'; style-src 'none'; sandbox")
                 .body(resource);
     }
 }

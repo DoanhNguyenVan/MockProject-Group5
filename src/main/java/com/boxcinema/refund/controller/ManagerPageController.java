@@ -18,6 +18,21 @@ public class ManagerPageController {
         return "manager/dashboard";
     }
 
+    @GetMapping("/refunds/{id}")
+    public String refundDetailPage(@org.springframework.web.bind.annotation.PathVariable Long id, Model model) {
+        model.addAttribute("activePage", "manager");
+        model.addAttribute("managerTab", "refunds");
+        model.addAttribute("refundId", id);
+        return "manager/refund-detail";
+    }
+
+    @GetMapping("/appeals")
+    public String appealsDashboard(Model model) {
+        model.addAttribute("activePage", "manager");
+        model.addAttribute("managerTab", "appeals");
+        return "manager/dashboard";
+    }
+
     @GetMapping("/incidents")
     public String incidentsDashboard(Model model) {
         model.addAttribute("activePage", "manager");
@@ -30,5 +45,19 @@ public class ManagerPageController {
         model.addAttribute("activePage", "manager");
         model.addAttribute("managerTab", "staff-errors");
         return "manager/dashboard";
+    }
+
+    @GetMapping("/incidents/screening-cancellation")
+    public String screeningCancellationPage(Model model) {
+        model.addAttribute("activePage", "manager");
+        model.addAttribute("managerTab", "screening-cancellation");
+        return "manager/screening-cancellation";
+    }
+
+    @GetMapping("/refunds/bulk")
+    public String bulkRefundsPage(Model model) {
+        model.addAttribute("activePage", "manager");
+        model.addAttribute("managerTab", "bulk-refunds");
+        return "manager/bulk-refunds";
     }
 }

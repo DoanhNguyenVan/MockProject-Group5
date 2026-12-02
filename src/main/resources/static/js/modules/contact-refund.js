@@ -558,7 +558,7 @@ export function initContactRefund(doc = document) {
       const editNoteInp = doc.createElement('input');
       editNoteInp.type = 'text';
       editNoteInp.className = 'form-control form-control-sm form-control-dark mb-2';
-      editNoteInp.placeholder = 'Ghi chú ngân hàng / chi nhánh (tùy chọn)';
+      editNoteInp.placeholder = 'Bank branch / note (optional)';
       editNoteInp.value = data.bankNote || '';
 
       const editStatus = el('div', '', 'd-none');
@@ -651,17 +651,43 @@ export function initContactRefund(doc = document) {
 
     // Separate Customer Refund Appeals & Appeal History Section
     const appealSection = el('div', '', 'mt-3 p-3 rounded border border-warning border-opacity-25 bg-dark bg-opacity-50');
-    appealSection.append(el('h6', `Customer Refund Appeals (Current Appeal Status: ${appealStatusText})`, 'text-warning mb-2'));
+    appealSection.append(el('h6', `Refund Appeals (Current Status: ${appealStatusText})`, 'text-warning mb-2'));
+
+    const isRejected = ['REJECTED', 'PAYOUT_REJECTED', 'INELIGIBLE'].includes(String(wfStatus).toUpperCase())
+      || ['REJECTED', 'PAYOUT_REJECTED', 'INELIGIBLE'].includes(String(data.requestStatus || '').toUpperCase());
+
+    if (isRejected) {
+      const rejBanner = el('div', '', 'alert alert-danger py-2 px-3 small mb-2');
+      rejBanner.append(
+        el('div', 'STATUS: REJECTED', 'fw-bold mb-1'),
+        el('div', `Rejection reason: ${data.decisionNote || data.payoutDecisionNote || 'Does not meet refund eligibility criteria.'}`),
+        el('div', `Rejected at: ${data.rejectedAt ? String(data.rejectedAt).replace('T', ' ').slice(0, 16) : (data.reviewedAt ? String(data.reviewedAt).replace('T', ' ').slice(0, 16) : '—')}`),
+        el('div', `Appeal deadline: ${data.appealDeadlineAt ? String(data.appealDeadlineAt).replace('T', ' ').slice(0, 16) + ' (Asia/Ho_Chi_Minh)' : '7 days from rejection date'}`)
+      );
+      if (data.appealWindowExpired) {
+        rejBanner.append(el('div', 'The appeal submission window has expired for this refund request.', 'fw-semibold text-warning mt-1'));
+      }
+      appealSection.append(rejBanner);
+    }
 
     if (Array.isArray(appeals) && appeals.length > 0) {
       for (const ap of appeals) {
         const apCard = el('div', '', 'p-2 mb-2 rounded bg-black bg-opacity-25 border border-secondary border-opacity-25');
         apCard.append(
           el('div', `${ap.appealCode || ('Appeal #' + ap.id)} — Status: ${ap.status} • Submitted: ${ap.submittedAt || ''}`, 'small fw-bold text-white'),
-          el('div', `Appeal Reason: ${ap.appealReason || ''}`, 'small text-light mt-1')
+          el('div', `Appeal explanation: ${ap.appealReason || ''}`, 'small text-light mt-1')
         );
+        if (ap.evidenceUrl) {
+          const evLink = doc.createElement('a');
+          evLink.href = ap.evidenceUrl;
+          evLink.target = '_blank';
+          evLink.rel = 'noopener noreferrer';
+          evLink.className = 'small text-info d-inline-block mt-1';
+          evLink.textContent = 'View attached evidence';
+          apCard.append(evLink);
+        }
         if (ap.decisionNote) {
-          apCard.append(el('div', `Review Decision Note (${ap.reviewedByName || 'Reviewer'}): ${ap.decisionNote}`, 'small text-info mt-1'));
+          apCard.append(el('div', `Reviewer response (${ap.reviewedByName || 'Manager/Admin'}): ${ap.decisionNote}`, 'small text-info mt-1'));
         }
         if (Array.isArray(ap.history) && ap.history.length > 0) {
           for (const ah of ap.history) {
@@ -673,21 +699,19 @@ export function initContactRefund(doc = document) {
         appealSection.append(apCard);
       }
     } else {
-      appealSection.append(el('div', 'No customer appeals submitted for this refund request.', 'small text-secondary mb-2'));
+      appealSection.append(el('div', 'No appeals have been submitted for this refund request.', 'small text-secondary mb-2'));
     }
 
-    const isRejected = ['REJECTED', 'PAYOUT_REJECTED', 'INELIGIBLE'].includes(String(wfStatus).toUpperCase())
-      || ['REJECTED', 'PAYOUT_REJECTED', 'INELIGIBLE'].includes(String(data.requestStatus || '').toUpperCase());
     const hasOpenAppeal = Array.isArray(appeals) && appeals.some(a =>
       a && (a.activeLockOpen === true || ['APPEAL_SUBMITTED', 'APPEAL_UNDER_REVIEW'].includes(String(a.status || '').toUpperCase()))
     );
 
-    if (isRejected && !hasOpenAppeal) {
+    if (isRejected && !hasOpenAppeal && !data.appealWindowExpired) {
       const appealForm = doc.createElement('form');
       appealForm.id = 'customerAppealForm';
       appealForm.className = 'mt-2 pt-2 border-top border-secondary border-opacity-25';
       appealForm.append(
-        el('div', 'Submit a Refund Appeal (Available for REJECTED requests)', 'small fw-semibold text-warning mb-2')
+        el('div', 'Submit Refund Appeal (For REJECTED requests within appeal window)', 'small fw-semibold text-warning mb-2')
       );
 
       const reasonInput = doc.createElement('textarea');
@@ -695,26 +719,63 @@ export function initContactRefund(doc = document) {
       reasonInput.className = 'form-control form-control-sm form-control-dark mb-2';
       reasonInput.rows = 3;
       reasonInput.required = true;
-      reasonInput.placeholder = 'Explain why this refund rejection should be reconsidered and describe any supporting evidence...';
+      reasonInput.placeholder = 'Explain why the rejection decision should be reconsidered...';
+
+      const evFileInput = doc.createElement('input');
+      evFileInput.id = 'customerAppealEvidenceFile';
+      evFileInput.type = 'file';
+      evFileInput.accept = 'image/png,image/jpeg,image/webp';
+      evFileInput.className = 'form-control form-control-sm form-control-dark mb-2';
 
       const evUrlInput = doc.createElement('input');
       evUrlInput.id = 'customerAppealEvidenceUrl';
       evUrlInput.type = 'text';
       evUrlInput.className = 'form-control form-control-sm form-control-dark mb-2';
-      evUrlInput.placeholder = 'Optional supporting evidence URL (/api/refunds/evidence/... or https://...)';
+      evUrlInput.placeholder = 'Evidence URL (auto-filled after upload or paste /api/refunds/evidence/...)';
 
       const appealStatusBox = el('div', '', 'd-none');
-      const appealBtn = el('button', 'Submit Refund Appeal', 'btn btn-sm btn-warning fw-semibold');
+
+      evFileInput.addEventListener('change', async () => {
+        const file = evFileInput.files && evFileInput.files[0];
+        if (!file) return;
+        const fd = new FormData();
+        fd.append('file', file);
+        if (data.id) fd.append('refundRequestId', String(data.id));
+        appealStatusBox.className = 'alert alert-info mt-2 py-1 small';
+        appealStatusBox.textContent = 'Uploading evidence...';
+        try {
+          const upRes = await fetch('/api/refunds/evidence/upload', {
+            method: 'POST',
+            headers: { ...getCsrfHeaders() },
+            credentials: 'same-origin',
+            body: fd
+          });
+          const upData = await upRes.json().catch(() => ({}));
+          if (!upRes.ok) {
+            appealStatusBox.className = 'alert alert-danger mt-2 py-1 small';
+            appealStatusBox.textContent = formatApiErrorMessage(upRes, upData, 'Failed to upload evidence file.');
+            return;
+          }
+          evUrlInput.value = upData.url || upData.publicUrl || '';
+          appealStatusBox.className = 'alert alert-success mt-2 py-1 small';
+          appealStatusBox.textContent = 'Evidence uploaded successfully.';
+        } catch (_) {
+          appealStatusBox.className = 'alert alert-danger mt-2 py-1 small';
+          appealStatusBox.textContent = 'Network error while uploading evidence.';
+        }
+      });
+
+      const appealBtn = el('button', 'Submit Appeal', 'btn btn-sm btn-warning fw-semibold');
       appealBtn.type = 'submit';
 
-      appealForm.append(reasonInput, evUrlInput, appealBtn, appealStatusBox);
+      appealForm.append(reasonInput, evFileInput, evUrlInput, appealBtn, appealStatusBox);
       appealForm.addEventListener('submit', async ev => {
         ev.preventDefault();
         const appealReason = reasonInput.value.trim();
         const purchaseEmail = (get('lookupRefundEmail')?.value || data.purchaseEmail || '').trim();
         if (!appealReason) {
           appealStatusBox.className = 'alert alert-danger mt-2 py-1 small';
-          appealStatusBox.textContent = 'Please provide a reason for your appeal.';
+          appealStatusBox.textContent = 'Please enter an appeal explanation.';
           return;
         }
         appealBtn.disabled = true;
@@ -738,6 +799,8 @@ export function initContactRefund(doc = document) {
           }
           reasonInput.value = '';
           evUrlInput.value = '';
+          appealStatusBox.className = 'alert alert-success mt-2 py-1 small';
+          appealStatusBox.textContent = `Appeal ${respData.appealCode || ''} submitted successfully!`;
           await handleStatusLookup();
         } finally {
           appealBtn.disabled = false;

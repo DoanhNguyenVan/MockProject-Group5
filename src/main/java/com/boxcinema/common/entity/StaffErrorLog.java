@@ -59,6 +59,18 @@ public class StaffErrorLog {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt = LocalDateTime.now();
 
+    @Column(name = "employee_name_snapshot", length = 150)
+    private String employeeNameSnapshot;
+
+    @Column(name = "employee_role_snapshot", length = 50)
+    private String employeeRoleSnapshot;
+
+    @Column(name = "shift_info", length = 120)
+    private String shiftInfo;
+
+    @Column(name = "compensation_cost_vnd", nullable = false)
+    private long compensationCostVnd = 0L;
+
     @PrePersist
     public void onCreate() {
         LocalDateTime now = LocalDateTime.now();
@@ -116,4 +128,16 @@ public class StaffErrorLog {
 
     public LocalDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
+
+    public String getEmployeeNameSnapshot() { return employeeNameSnapshot; }
+    public void setEmployeeNameSnapshot(String employeeNameSnapshot) { this.employeeNameSnapshot = employeeNameSnapshot; }
+
+    public String getEmployeeRoleSnapshot() { return employeeRoleSnapshot; }
+    public void setEmployeeRoleSnapshot(String employeeRoleSnapshot) { this.employeeRoleSnapshot = employeeRoleSnapshot; }
+
+    public String getShiftInfo() { return shiftInfo; }
+    public void setShiftInfo(String shiftInfo) { this.shiftInfo = shiftInfo; }
+
+    public long getCompensationCostVnd() { return compensationCostVnd; }
+    public void setCompensationCostVnd(long compensationCostVnd) { this.compensationCostVnd = compensationCostVnd; }
 }

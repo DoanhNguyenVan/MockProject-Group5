@@ -9,6 +9,7 @@ import org.springframework.stereotype.Repository;
 
 import jakarta.persistence.LockModeType;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -26,6 +27,8 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
     List<Booking> findByUser_UserIdOrderByBookedAtDesc(Long userId);
 
     long countByShowtime_ShowtimeId(Long showtimeId);
+
+    List<Booking> findByShowtime_ShowtimeIdInOrderByBookedAtAsc(Collection<Long> showtimeIds);
 
     @Query("SELECT COUNT(b) > 0 FROM Booking b " +
            "WHERE b.user.userId = :userId " +

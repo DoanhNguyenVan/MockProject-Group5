@@ -133,8 +133,17 @@ public class RefundRequest {
     @Column(name = "reviewed_at")
     private LocalDateTime reviewedAt;
 
+    @Column(name = "rejected_at")
+    private LocalDateTime rejectedAt;
+
+    @Column(name = "appeal_deadline_at")
+    private LocalDateTime appealDeadlineAt;
+
     @Column(name = "decision_note", columnDefinition = "TEXT")
     private String decisionNote;
+
+    @Column(name = "internal_note", columnDefinition = "TEXT")
+    private String internalNote;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "payout_decided_by")
@@ -394,6 +403,15 @@ public class RefundRequest {
 
     public String getDecisionNote() { return decisionNote; }
     public void setDecisionNote(String decisionNote) { this.decisionNote = decisionNote; }
+
+    public String getInternalNote() { return internalNote; }
+    public void setInternalNote(String internalNote) { this.internalNote = internalNote; }
+
+    public LocalDateTime getRejectedAt() { return rejectedAt; }
+    public void setRejectedAt(LocalDateTime rejectedAt) { this.rejectedAt = rejectedAt; }
+
+    public LocalDateTime getAppealDeadlineAt() { return appealDeadlineAt; }
+    public void setAppealDeadlineAt(LocalDateTime appealDeadlineAt) { this.appealDeadlineAt = appealDeadlineAt; }
 
     public User getPayoutDecidedBy() { return payoutDecidedBy; }
     public void setPayoutDecidedBy(User payoutDecidedBy) { this.payoutDecidedBy = payoutDecidedBy; }

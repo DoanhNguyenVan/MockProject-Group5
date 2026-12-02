@@ -1,0 +1,557 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{admin/fragments/admin-shell :: head('BOX Cinema — Admin Manager Governance')}"></head>
+<body class="bg-dark text-light">
+  <meta name="_csrf" th:content="${_csrf.token}" />
+  <meta name="_csrf_header" th:content="${_csrf.headerName}" />
+
+  <div class="admin-shell">
+    <aside th:replace="~{admin/fragments/admin-shell :: sidebar(${adminSection != null ? adminSection : 'managers'})}"></aside>
+
+    <section class="admin-content">
+      <header th:replace="~{admin/fragments/admin-shell :: topbar('Manager Governance', 'Assignment, Handover, Replacement & Anomaly Monitoring', '/admin/managers')}"></header>
+
+      <div id="adminManagerGovApp"
+           class="admin-content-body container-fluid py-3"
+           th:attr="data-active-tab=${activeTab != null ? activeTab : 'directory'},data-preselect-manager=${preselectManagerId},data-preselect-cinema=${preselectCinemaId}">
+
+        <!-- Policy & Quick Actions Header -->
+        <div class="rfd-panel p-3 mb-3">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+              <h4 class="text-white mb-1">Cinema Manager Governance &amp; Assignments</h4>
+              <p class="small text-secondary mb-0">
+                Manage cinema manager accounts, branch assignments, handovers, and operational oversight.
+              </p>
+            </div>
+            <div class="d-flex gap-2 flex-wrap">
+              <button id="btnRefreshGovernance" type="button" class="btn btn-sm btn-outline-light">Refresh</button>
+              <button id="btnOpenCreateManager" type="button" class="btn btn-sm btn-warning fw-semibold text-dark">+ Create Manager</button>
+            </div>
+          </div>
+          <div id="govGlobalFlash" class="alert d-none mt-2 mb-0 py-2 small" role="alert"></div>
+        </div>
+
+        <!-- 8 Real Summary Cards -->
+        <div id="govSummaryGrid" class="rfd-kpi-grid mb-3">
+          <div class="rfd-kpi" data-summary-card="totalManagers">
+            <div class="rfd-kpi-label">Total Managers</div>
+            <div id="sumTotalManagers" class="rfd-kpi-value text-white">0</div>
+          </div>
+          <div class="rfd-kpi" data-summary-card="activeManagers">
+            <div class="rfd-kpi-label">Active Managers</div>
+            <div id="sumActiveManagers" class="rfd-kpi-value text-success">0</div>
+          </div>
+          <div class="rfd-kpi" data-summary-card="suspendedManagers">
+            <div class="rfd-kpi-label">Suspended / Locked</div>
+            <div id="sumSuspendedManagers" class="rfd-kpi-value text-danger">0</div>
+          </div>
+          <div class="rfd-kpi" data-summary-card="unassignedManagers">
+            <div class="rfd-kpi-label">Unassigned</div>
+            <div id="sumUnassignedManagers" class="rfd-kpi-value text-info">0</div>
+          </div>
+          <div class="rfd-kpi" data-summary-card="cinemasWithoutActiveManager">
+            <div class="rfd-kpi-label">Cinemas Without Manager</div>
+            <div id="sumCinemasWithoutManager" class="rfd-kpi-value text-warning">0</div>
+          </div>
+          <div class="rfd-kpi" data-summary-card="managersWithPendingRefunds">
+            <div class="rfd-kpi-label">With Pending Refunds</div>
+            <div id="sumManagersPendingRefunds" class="rfd-kpi-value text-light">0</div>
+          </div>
+          <div class="rfd-kpi" data-summary-card="managersWithUnresolvedPayoutIssues">
+            <div class="rfd-kpi-label">With Payout Issues</div>
+            <div id="sumManagersPayoutIssues" class="rfd-kpi-value text-warning">0</div>
+          </div>
+          <div class="rfd-kpi" data-summary-card="managersWithOpenAlerts">
+            <div class="rfd-kpi-label">With Open Alerts</div>
+            <div id="sumManagersOpenAlerts" class="rfd-kpi-value text-danger">0</div>
+          </div>
+        </div>
+
+        <!-- Tabs Navigation -->
+        <ul id="govTabs" class="nav rfd-tabs mb-3 flex-wrap">
+          <li class="nav-item">
+            <button type="button" class="nav-link active" data-tab-btn="directory">Manager Directory</button>
+          </li>
+          <li class="nav-item">
+            <button type="button" class="nav-link" data-tab-btn="assignments">Cinema Assignments &amp; Handovers</button>
+          </li>
+          <li class="nav-item">
+            <button type="button" class="nav-link" data-tab-btn="replacements">Replacement Takeover</button>
+          </li>
+          <li class="nav-item">
+            <button type="button" class="nav-link" data-tab-btn="monitoring">Activity Monitoring</button>
+          </li>
+          <li class="nav-item">
+            <button type="button" class="nav-link" data-tab-btn="alerts">Anomaly Alerts</button>
+          </li>
+        </ul>
+
+        <!-- TAB 1: MANAGER DIRECTORY (11 COLUMNS) -->
+        <div id="tabPanelDirectory" class="gov-tab-panel" data-tab-panel="directory">
+          <div class="card bg-dark border-secondary p-3 mb-3">
+            <div class="row g-2 align-items-end">
+              <div class="col-md-3">
+                <label class="form-label small text-secondary mb-1">Search Name / Email / Phone</label>
+                <input id="dirSearchInput" type="text" class="form-control form-control-sm bg-black text-light border-secondary" placeholder="Enter name, email...">
+              </div>
+              <div class="col-md-2">
+                <label class="form-label small text-secondary mb-1">Cinema</label>
+                <select id="dirCinemaFilter" class="form-select form-select-sm bg-black text-light border-secondary">
+                  <option value="">All Cinemas</option>
+                </select>
+              </div>
+              <div class="col-md-2">
+                <label class="form-label small text-secondary mb-1">Account Status</label>
+                <select id="dirAccountStatusFilter" class="form-select form-select-sm bg-black text-light border-secondary">
+                  <option value="">All</option>
+                  <option value="ACTIVE">ACTIVE</option>
+                  <option value="SUSPENDED">SUSPENDED</option>
+                  <option value="LOCKED">LOCKED</option>
+                </select>
+              </div>
+              <div class="col-md-2">
+                <label class="form-label small text-secondary mb-1">Cinema Assignment</label>
+                <select id="dirAssignmentStatusFilter" class="form-select form-select-sm bg-black text-light border-secondary">
+                  <option value="">All</option>
+                  <option value="ACTIVE">ACTIVE</option>
+                  <option value="UNASSIGNED">UNASSIGNED</option>
+                  <option value="ENDED">ENDED</option>
+                </select>
+              </div>
+              <div class="col-md-3 d-flex align-items-center justify-content-between gap-2">
+                <div class="form-check">
+                  <input id="dirPendingIssuesOnly" class="form-check-input" type="checkbox">
+                  <label class="form-check-label small text-light" for="dirPendingIssuesOnly">Pending issues only</label>
+                </div>
+                <div class="d-flex gap-1">
+                  <button id="btnDirFilter" type="button" class="btn btn-sm btn-primary">Filter</button>
+                  <button id="btnDirReset" type="button" class="btn btn-sm btn-outline-secondary">Reset</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card bg-dark border-secondary p-3">
+            <div class="table-responsive">
+              <table id="managerDirectoryTable" class="table table-dark table-hover table-sm align-middle mb-2">
+                <thead>
+                  <tr>
+                    <th>Manager</th>
+                    <th>Email / Phone</th>
+                    <th>Assigned Cinema</th>
+                    <th>Assignment Status</th>
+                    <th>Account Status</th>
+                    <th>Pending Refunds</th>
+                    <th>Pending Appeals</th>
+                    <th>Failed / Pending Payout</th>
+                    <th>Open Alerts</th>
+                    <th>Last Login</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="managerDirectoryTableBody"></tbody>
+              </table>
+            </div>
+            <div class="d-flex justify-content-between align-items-center small text-secondary">
+              <span id="dirPaginationInfo">Page 1</span>
+              <div class="d-flex gap-2">
+                <button id="btnDirPrev" type="button" class="btn btn-sm btn-outline-secondary">Previous</button>
+                <button id="btnDirNext" type="button" class="btn btn-sm btn-outline-secondary">Next</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: CINEMA ASSIGNMENTS & HANDOVERS -->
+        <div id="tabPanelAssignments" class="gov-tab-panel d-none" data-tab-panel="assignments">
+          <div class="card bg-dark border-secondary p-3 mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <h5 class="text-white mb-0">Cinema Assignment Matrix</h5>
+              <button id="btnOpenGlobalAssign" type="button" class="btn btn-sm btn-primary">+ Assign / Replace Manager</button>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-dark table-sm table-bordered align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th>Cinema</th>
+                    <th>Active Manager</th>
+                    <th>Current Operator</th>
+                    <th>Assignment Status</th>
+                    <th>Pending Refunds / Appeals / Incidents</th>
+                    <th>Payouts To Reconcile</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="cinemaAssignmentsTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card bg-dark border-secondary p-3">
+            <h5 class="text-white mb-2">Safe Handover History</h5>
+            <div class="table-responsive">
+              <table class="table table-dark table-sm table-bordered align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th>Handover Code</th>
+                    <th>Timestamp</th>
+                    <th>Cinema</th>
+                    <th>Handover Type</th>
+                    <th>Outgoing &rarr; Incoming</th>
+                    <th>Executed By Admin</th>
+                    <th>Workload Snapshot (9 Groups)</th>
+                    <th>Reason</th>
+                  </tr>
+                </thead>
+                <tbody id="handoversTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: REPLACEMENT OPERATIONS -->
+        <div id="tabPanelReplacements" class="gov-tab-panel d-none" data-tab-panel="replacements">
+          <div class="alert alert-warning py-2 small mb-3">
+            <strong>Replacement Operator Rule:</strong> Cinemas currently <strong>without an active Manager</strong>. Admin must confirm <strong>Take Over Operations</strong> with a mandatory reason (recorded in Audit Log &amp; Handover) before approving refunds, resolving appeals, or executing PayOS payouts for that cinema.
+          </div>
+          <div class="card bg-dark border-secondary p-3">
+            <div class="table-responsive">
+              <table class="table table-dark table-sm table-bordered align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th>Cinema</th>
+                    <th>Previous Manager</th>
+                    <th>Status / Vacant Since</th>
+                    <th>Pending Refunds</th>
+                    <th>Pending Appeals</th>
+                    <th>Open Incidents</th>
+                    <th>Preserved Payouts &amp; References</th>
+                    <th>Admin Takeover Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="replacementCinemasTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: MANAGER ACTIVITY MONITORING -->
+        <div id="tabPanelMonitoring" class="gov-tab-panel d-none" data-tab-panel="monitoring">
+          <div class="card bg-dark border-secondary p-3 mb-3">
+            <div class="row g-2 align-items-end">
+              <div class="col-md-2">
+                <label class="form-label small text-secondary mb-1">Manager</label>
+                <select id="monManagerFilter" class="form-select form-select-sm bg-black text-light border-secondary">
+                  <option value="">All Managers</option>
+                </select>
+              </div>
+              <div class="col-md-2">
+                <label class="form-label small text-secondary mb-1">Cinema</label>
+                <select id="monCinemaFilter" class="form-select form-select-sm bg-black text-light border-secondary">
+                  <option value="">All Cinemas</option>
+                </select>
+              </div>
+              <div class="col-md-2">
+                <label class="form-label small text-secondary mb-1">From Date</label>
+                <input id="monFromDate" type="date" class="form-control form-control-sm bg-black text-light border-secondary">
+              </div>
+              <div class="col-md-2">
+                <label class="form-label small text-secondary mb-1">To Date</label>
+                <input id="monToDate" type="date" class="form-control form-control-sm bg-black text-light border-secondary">
+              </div>
+              <div class="col-md-2">
+                <label class="form-label small text-secondary mb-1">Payout Status</label>
+                <select id="monPayoutState" class="form-select form-select-sm bg-black text-light border-secondary">
+                  <option value="">All</option>
+                  <option value="SUCCEEDED">SUCCEEDED</option>
+                  <option value="PROCESSING">PROCESSING</option>
+                  <option value="UNKNOWN">UNKNOWN</option>
+                  <option value="FAILED">FAILED</option>
+                </select>
+              </div>
+              <div class="col-md-2 d-flex gap-1">
+                <button id="btnMonFilter" type="button" class="btn btn-sm btn-primary w-100">Monitor</button>
+                <button id="btnMonReset" type="button" class="btn btn-sm btn-outline-secondary">Reset</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="monMetricsGrid" class="row g-2 mb-3">
+            <div class="col-6 col-md-3">
+              <button type="button" class="card bg-dark border-info p-2 w-100 text-start" data-drill-target="refunds">
+                <span class="small text-secondary">Refund Workload / Total Activity</span>
+                <span id="monMetricRefunds" class="fs-5 fw-bold text-info d-block">0 / 0</span>
+              </button>
+            </div>
+            <div class="col-6 col-md-3">
+              <button type="button" class="card bg-dark border-success p-2 w-100 text-start" data-drill-target="payouts">
+                <span class="small text-secondary">Payout Succeeded / Failed / Pending</span>
+                <span id="monMetricPayouts" class="fs-5 fw-bold text-success d-block">0 / 0 / 0</span>
+              </button>
+            </div>
+            <div class="col-6 col-md-3">
+              <button type="button" class="card bg-dark border-warning p-2 w-100 text-start" data-drill-target="appeals">
+                <span class="small text-secondary">Pending Appeals</span>
+                <span id="monMetricAppeals" class="fs-5 fw-bold text-warning d-block">0</span>
+              </button>
+            </div>
+            <div class="col-6 col-md-3">
+              <button type="button" class="card bg-dark border-secondary p-2 w-100 text-start" data-drill-target="incidents">
+                <span class="small text-secondary">Cinema Incidents / Handovers</span>
+                <span id="monMetricIncidentsHandovers" class="fs-5 fw-bold text-light d-block">0 / 0</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="card bg-dark border-secondary p-3">
+            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+              <h5 id="monDrilldownTitle" class="text-white mb-0">Monitored Refund Requests</h5>
+              <div class="btn-group btn-group-sm" role="group">
+                <button type="button" class="btn btn-outline-light active" data-drill-btn="refunds">Refunds</button>
+                <button type="button" class="btn btn-outline-light" data-drill-btn="payouts">PayOS Payouts</button>
+                <button type="button" class="btn btn-outline-light" data-drill-btn="appeals">Appeals</button>
+                <button type="button" class="btn btn-outline-light" data-drill-btn="incidents">Incidents</button>
+                <button type="button" class="btn btn-outline-light" data-drill-btn="handovers">Handovers</button>
+              </div>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-dark table-sm table-bordered align-middle mb-0">
+                <thead id="monDrilldownTableHead"></thead>
+                <tbody id="monDrilldownTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 5: OPERATIONAL ANOMALY ALERTS -->
+        <div id="tabPanelAlerts" class="gov-tab-panel d-none" data-tab-panel="alerts">
+          <div class="alert alert-secondary py-2 small mb-3">
+            <strong>Operational Alerts:</strong> Highlighted risk signals for Admin review. Alerts require manual review and do not automatically modify manager authority or payout decisions.
+          </div>
+
+          <div class="card bg-dark border-secondary p-3 mb-3">
+            <div class="row g-2 align-items-end">
+              <div class="col-md-2">
+                <label class="form-label small text-secondary mb-1">Status</label>
+                <select id="alertStatusFilter" class="form-select form-select-sm bg-black text-light border-secondary">
+                  <option value="">All</option>
+                  <option value="OPEN">OPEN</option>
+                  <option value="ACKNOWLEDGED">ACKNOWLEDGED</option>
+                  <option value="RESOLVED">RESOLVED</option>
+                  <option value="DISMISSED">DISMISSED</option>
+                </select>
+              </div>
+              <div class="col-md-2">
+                <label class="form-label small text-secondary mb-1">Severity</label>
+                <select id="alertSeverityFilter" class="form-select form-select-sm bg-black text-light border-secondary">
+                  <option value="">All</option>
+                  <option value="CRITICAL">CRITICAL</option>
+                  <option value="HIGH">HIGH</option>
+                  <option value="MEDIUM">MEDIUM</option>
+                  <option value="LOW">LOW</option>
+                </select>
+              </div>
+              <div class="col-md-3">
+                <label class="form-label small text-secondary mb-1">Alert Type</label>
+                <select id="alertTypeFilter" class="form-select form-select-sm bg-black text-light border-secondary">
+                  <option value="">All Alert Types</option>
+                  <option value="UNAUTHORIZED_ACCESS_ATTEMPT">UNAUTHORIZED_ACCESS_ATTEMPT</option>
+                  <option value="REFUND_EXCEEDS_SETTLED">REFUND_EXCEEDS_SETTLED</option>
+                  <option value="SELF_RELATED_ACTIVITY">SELF_RELATED_ACTIVITY</option>
+                  <option value="REPEATED_FAILED_OR_UNKNOWN_PAYOUT">REPEATED_FAILED_OR_UNKNOWN_PAYOUT</option>
+                  <option value="DUPLICATE_PAYOUT_REFERENCE">DUPLICATE_PAYOUT_REFERENCE</option>
+                  <option value="DUPLICATE_REFUND_ATTEMPT">DUPLICATE_REFUND_ATTEMPT</option>
+                  <option value="REPEATED_ASSIGNMENT_CHANGES">REPEATED_ASSIGNMENT_CHANGES</option>
+                  <option value="UNUSUAL_MANAGER_REFUND_SPIKE">UNUSUAL_MANAGER_REFUND_SPIKE</option>
+                  <option value="UNUSUAL_BENEFICIARY_CHANGE">UNUSUAL_BENEFICIARY_CHANGE</option>
+                </select>
+              </div>
+              <div class="col-md-2">
+                <label class="form-label small text-secondary mb-1">Cinema</label>
+                <select id="alertCinemaFilter" class="form-select form-select-sm bg-black text-light border-secondary">
+                  <option value="">All Cinemas</option>
+                </select>
+              </div>
+              <div class="col-md-3 d-flex gap-1">
+                <button id="btnAlertFilter" type="button" class="btn btn-sm btn-primary">Filter</button>
+                <button id="btnAlertScanNow" type="button" class="btn btn-sm btn-warning text-dark fw-semibold">Run Anomaly Scan</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card bg-dark border-secondary p-3">
+            <div class="table-responsive">
+              <table class="table table-dark table-sm table-bordered align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th>Alert Code</th>
+                    <th>Type / Severity</th>
+                    <th>Cinema / Manager</th>
+                    <th>Title &amp; Signal Description</th>
+                    <th>Detected At</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="alertsTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- MODAL: CREATE MANAGER -->
+        <div id="createManagerModal" class="d-none" role="dialog" aria-modal="true" style="position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:1060;overflow-y:auto;padding:32px 16px;">
+          <div class="card bg-dark border-warning mx-auto p-4" style="max-width:560px;">
+            <h5 class="text-white mb-3">Create New Manager Account</h5>
+            <div class="mb-2">
+              <label class="form-label small text-light">Full Name (*)</label>
+              <input id="createMgrFullName" type="text" class="form-control form-control-sm bg-black text-light border-secondary">
+            </div>
+            <div class="mb-2">
+              <label class="form-label small text-light">Email (*)</label>
+              <input id="createMgrEmail" type="email" class="form-control form-control-sm bg-black text-light border-secondary">
+            </div>
+            <div class="row g-2 mb-2">
+              <div class="col-md-6">
+                <label class="form-label small text-light">Phone Number</label>
+                <input id="createMgrPhone" type="text" class="form-control form-control-sm bg-black text-light border-secondary">
+              </div>
+              <div class="col-md-6">
+                <label class="form-label small text-light">Temporary Password (*)</label>
+                <input id="createMgrPassword" type="password" class="form-control form-control-sm bg-black text-light border-secondary">
+              </div>
+            </div>
+            <div class="mb-2">
+              <label class="form-label small text-light">Initial Cinema Assignment (optional, vacant cinemas only)</label>
+              <select id="createMgrCinemaId" class="form-select form-select-sm bg-black text-light border-secondary">
+                <option value="">-- Create Unassigned Manager --</option>
+              </select>
+            </div>
+            <div class="mb-3">
+              <label class="form-label small text-light">Creation / Assignment Reason</label>
+              <input id="createMgrReason" type="text" class="form-control form-control-sm bg-black text-light border-secondary" placeholder="e.g., Assign new operations manager to cinema...">
+            </div>
+            <div id="createMgrError" class="alert alert-danger py-2 small d-none"></div>
+            <div class="d-flex justify-content-end gap-2">
+              <button id="btnCreateMgrCancel" type="button" class="btn btn-sm btn-outline-secondary">Cancel</button>
+              <button id="btnCreateMgrSubmit" type="button" class="btn btn-sm btn-warning fw-semibold text-dark">Create Manager</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- MODAL: ASSIGN / CHANGE MANAGER WITH HANDOVER PREVIEW -->
+        <div id="assignManagerModal" class="d-none" role="dialog" aria-modal="true" style="position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:1060;overflow-y:auto;padding:32px 16px;">
+          <div class="card bg-dark border-info mx-auto p-4" style="max-width:720px;">
+            <h5 id="assignModalTitle" class="text-white mb-2">Assign / Replace Cinema Manager</h5>
+            <div class="row g-2 mb-3">
+              <div class="col-md-6">
+                <label class="form-label small text-light">Cinema (*)</label>
+                <select id="assignCinemaSelect" class="form-select form-select-sm bg-black text-light border-secondary"></select>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label small text-light">Incoming Manager (*)</label>
+                <select id="assignManagerSelect" class="form-select form-select-sm bg-black text-light border-secondary"></select>
+              </div>
+            </div>
+            <div id="handoverPreviewBox" class="card bg-black border-secondary p-3 mb-3 small">
+              <div class="fw-semibold text-info mb-1">Handover Impact Preview</div>
+              <div id="handoverPreviewOutgoing" class="text-secondary mb-2"></div>
+              <div id="handoverPreviewWorkloadGrid" class="text-light mb-2"></div>
+              <div id="handoverPreviewRefs" class="text-warning mb-1"></div>
+              <div id="handoverPreviewSafetyNote" class="text-success"></div>
+            </div>
+            <div class="form-check mb-2">
+              <input id="assignReplaceCheckbox" type="checkbox" class="form-check-input">
+              <label for="assignReplaceCheckbox" class="form-check-label small text-warning">Replace current manager and record safe handover (if cinema currently has an active manager)</label>
+            </div>
+            <div class="mb-3">
+              <label class="form-label small text-light">Assignment / Handover Reason (required &ge; 5 characters)</label>
+              <textarea id="assignReasonInput" class="form-control form-control-sm bg-black text-light border-secondary" rows="2"></textarea>
+            </div>
+            <div id="assignModalError" class="alert alert-danger py-2 small d-none"></div>
+            <div class="d-flex justify-content-end gap-2">
+              <button id="btnAssignCancel" type="button" class="btn btn-sm btn-outline-secondary">Cancel</button>
+              <button id="btnAssignConfirm" type="button" class="btn btn-sm btn-info fw-semibold text-dark">Confirm Assignment / Handover</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- MODAL: REVOKE ASSIGNMENT -->
+        <div id="revokeAssignmentModal" class="d-none" role="dialog" aria-modal="true" style="position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:1060;padding:48px 16px;">
+          <div class="card bg-dark border-danger mx-auto p-4" style="max-width:560px;">
+            <h5 class="text-danger mb-2">Revoke Cinema Assignment</h5>
+            <div id="revokeSummaryText" class="small text-secondary mb-3"></div>
+            <label class="form-label small text-light">Revocation Reason (required &ge; 5 characters)</label>
+            <textarea id="revokeReasonInput" class="form-control form-control-sm bg-black text-light border-secondary mb-3" rows="3"></textarea>
+            <div id="revokeModalError" class="alert alert-danger py-2 small d-none"></div>
+            <div class="d-flex justify-content-end gap-2">
+              <button id="btnRevokeCancel" type="button" class="btn btn-sm btn-outline-secondary">Cancel</button>
+              <button id="btnRevokeConfirm" type="button" class="btn btn-sm btn-danger fw-semibold">Confirm Revocation</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- MODAL: SUSPEND / REACTIVATE MANAGER -->
+        <div id="suspendReactivateModal" class="d-none" role="dialog" aria-modal="true" style="position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:1060;padding:48px 16px;">
+          <div class="card bg-dark border-warning mx-auto p-4" style="max-width:560px;">
+            <h5 id="suspendModalTitle" class="text-warning mb-2">Suspend / Reactivate Manager</h5>
+            <div id="suspendTargetSummary" class="small text-secondary mb-3"></div>
+            <label class="form-label small text-light">Action Reason (required &ge; 5 characters, Audit Logged)</label>
+            <textarea id="suspendReasonInput" class="form-control form-control-sm bg-black text-light border-secondary mb-3" rows="3"></textarea>
+            <div id="suspendModalError" class="alert alert-danger py-2 small d-none"></div>
+            <div class="d-flex justify-content-end gap-2">
+              <button id="btnSuspendCancel" type="button" class="btn btn-sm btn-outline-secondary">Cancel</button>
+              <button id="btnSuspendConfirm" type="button" class="btn btn-sm btn-warning fw-semibold text-dark">Confirm</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- MODAL: ADMIN CINEMA TAKEOVER -->
+        <div id="cinemaTakeoverModal" class="d-none" role="dialog" aria-modal="true" style="position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:1060;padding:48px 16px;">
+          <div class="card bg-dark border-warning mx-auto p-4" style="max-width:560px;">
+            <h5 class="text-warning mb-2">Confirm Cinema Takeover (Take Over Operations)</h5>
+            <div id="cinemaTakeoverSummary" class="small text-secondary mb-3"></div>
+            <label class="form-label small text-light">Admin Takeover Reason (required &ge; 5 characters)</label>
+            <textarea id="cinemaTakeoverReason" class="form-control form-control-sm bg-black text-light border-secondary mb-3" rows="3"></textarea>
+            <div id="cinemaTakeoverError" class="alert alert-danger py-2 small d-none"></div>
+            <div class="d-flex justify-content-end gap-2">
+              <button id="btnCinemaTakeoverCancel" type="button" class="btn btn-sm btn-outline-secondary">Cancel</button>
+              <button id="btnCinemaTakeoverConfirm" type="button" class="btn btn-sm btn-warning fw-semibold text-dark">Confirm Take Over Operations</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- MODAL: RESOLVE ANOMALY ALERT -->
+        <div id="resolveAlertModal" class="d-none" role="dialog" aria-modal="true" style="position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:1060;padding:48px 16px;">
+          <div class="card bg-dark border-info mx-auto p-4" style="max-width:560px;">
+            <h5 class="text-info mb-2">Resolve Anomaly Alert</h5>
+            <div id="resolveAlertSummary" class="small text-secondary mb-3"></div>
+            <div class="mb-2">
+              <label class="form-label small text-light">New Status</label>
+              <select id="resolveAlertStatus" class="form-select form-select-sm bg-black text-light border-secondary">
+                <option value="RESOLVED">RESOLVED (Reviewed &amp; Resolved)</option>
+                <option value="ACKNOWLEDGED">ACKNOWLEDGED (Acknowledged, Monitoring)</option>
+                <option value="DISMISSED">DISMISSED (Dismissed / Valid Activity)</option>
+              </select>
+            </div>
+            <div class="mb-3">
+              <label class="form-label small text-light">Admin Review Note</label>
+              <textarea id="resolveAlertNote" class="form-control form-control-sm bg-black text-light border-secondary" rows="3"></textarea>
+            </div>
+            <div id="resolveAlertError" class="alert alert-danger py-2 small d-none"></div>
+            <div class="d-flex justify-content-end gap-2">
+              <button id="btnResolveAlertCancel" type="button" class="btn btn-sm btn-outline-secondary">Cancel</button>
+              <button id="btnResolveAlertConfirm" type="button" class="btn btn-sm btn-info fw-semibold text-dark">Save Resolution</button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="/js/modules/admin-managers.js?v=1.0" th:src="@{/js/modules/admin-managers.js(v='1.0')}"></script>
+</body>
+</html>

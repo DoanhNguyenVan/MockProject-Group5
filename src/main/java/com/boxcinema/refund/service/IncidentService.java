@@ -30,6 +30,12 @@ public class IncidentService {
 
     private static final Set<String> VALID_GROUPS = Set.of("CINEMA_INCIDENT", "PRODUCT_INCIDENT", "STAFF_ERROR");
     private static final Set<String> VALID_SEVERITIES = Set.of("LOW", "MEDIUM", "HIGH", "CRITICAL");
+    private static final Set<String> VALID_CAUSE_CLASSIFICATIONS = Set.of(
+            "CINEMA_OPERATION_ERROR", "STAFF_ERROR", "PRODUCT_QUALITY_ERROR",
+            "SUPPLIER_ERROR", "CUSTOMER_REPORTED", "UNDETERMINED");
+    private static final Set<String> VALID_CONCLUSION_STATUSES = Set.of(
+            "REPORTED", "UNDER_REVIEW", "WAITING_FOR_INFORMATION", "VERIFIED",
+            "UNCONFIRMED", "INSUFFICIENT_EVIDENCE", "RESOLVED", "CLOSED", "REJECTED");
 
     private final IncidentReportRepository incidentRepository;
     private final IncidentVerificationRepository verificationRepository;
@@ -43,6 +49,15 @@ public class IncidentService {
 
     @Autowired(required = false)
     private RefundAuditLogRepository auditLogRepository;
+
+    @Autowired(required = false)
+    private UserNotificationService userNotificationService;
+
+    @Autowired(required = false)
+    private PaymentRepository paymentRepository;
+
+    @Autowired(required = false)
+    private FoodFulfillmentRepository foodFulfillmentRepository;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -166,6 +181,61 @@ public class IncidentService {
         ir.setUpdatedBy(reporter.getUserId());
         ir.setStatus("PENDING_VERIFICATION");
         ir.setFinalConclusion("PENDING");
+        String causeCls = req.getCauseClassification() != null ? req.getCauseClassification().trim().toUpperCase(Locale.ROOT) : null;
+        if (causeCls != null && VALID_CAUSE_CLASSIFICATIONS.contains(causeCls)) {
+            ir.setCauseClassification(causeCls);
+        } else {
+            ir.setCauseClassification("STAFF_ERROR".equals(group) ? "STAFF_ERROR" : "CUSTOMER_REPORTED");
+        }
+        ir.setAffectedProductLabel(req.getAffectedProductLabel() != null ? req.getAffectedProductLabel().trim() : null);
+        ir.setShiftInfo(req.getShiftInfo() != null ? req.getShiftInfo().trim() : null);
+        ir.setWitnessInfo(req.getWitnessInfo() != null ? req.getWitnessInfo().trim() : null);
+        ir.setMissingEvidenceNotes(req.getMissingEvidenceNotes() != null ? req.getMissingEvidenceNotes().trim() : null);
+        if (req.getPosTransactionRef() != null && !req.getPosTransactionRef().isBlank()) {
+            ir.setPosTransactionRef(req.getPosTransactionRef().trim());
+        } else if (booking != null && paymentRepository != null) {
+            Payment paidPay = paymentRepository.findFirstByBooking_BookingIdAndPaymentStatusOrderByPaymentIdDesc(booking.getBookingId(), "PAID")
+                    .orElse(null);
+            if (paidPay != null) {
+                ir.setPosTransactionRef(paidPay.getProviderTransactionId() != null ? paidPay.getProviderTransactionId() : String.valueOf(paidPay.getOrderCode()));
+            }
+        }
+        if (booking != null) {
+            ir.setOrderCreatedAtSnapshot(booking.getBookedAt());
+            if (foodFulfillmentRepository != null) {
+                FoodFulfillment ff = foodFulfillmentRepository.findByBooking_BookingId(booking.getBookingId()).orElse(null);
+                if (ff != null) {
+                    ir.setPreparationTimeSnapshot(ff.getPreparingAt());
+                    ir.setDeliveryTimeSnapshot(ff.getPickedUpAt());
+                }
+            }
+        }
+
+        User resolvedImplicatedStaff = null;
+        if (req.getStaffErrorUserId() != null) {
+            resolvedImplicatedStaff = userRepository.findById(req.getStaffErrorUserId())
+                    .orElseThrow(() -> new BusinessException(HttpStatus.BAD_REQUEST, "STAFF_USER_NOT_FOUND",
+                            "Target staff user not found."));
+            String targetRole = resolvedImplicatedStaff.getRole() != null ? resolvedImplicatedStaff.getRole().trim().toUpperCase() : "";
+            if (!Set.of("STAFF", "MANAGER").contains(targetRole)) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_STAFF_TARGET",
+                        "Staff error log can only be attributed to STAFF or MANAGER accounts.");
+            }
+            if (resolvedImplicatedStaff.getCinemaId() != null && !resolvedImplicatedStaff.getCinemaId().equals(cinema.getCinemaId())) {
+                throw new BusinessException(HttpStatus.FORBIDDEN, "BRANCH_ACCESS_DENIED",
+                        "Target staff user belongs to another cinema branch.");
+            }
+            ir.setImplicatedStaffUserId(resolvedImplicatedStaff.getUserId());
+            ir.setImplicatedStaffNameSnapshot(resolvedImplicatedStaff.getFullName());
+            ir.setImplicatedStaffRoleSnapshot(resolvedImplicatedStaff.getRole());
+            ir.setHrAccountabilityStatus("OPEN");
+        } else if ("STAFF_ERROR".equals(group)) {
+            resolvedImplicatedStaff = reporter;
+            ir.setImplicatedStaffUserId(reporter.getUserId());
+            ir.setImplicatedStaffNameSnapshot(reporter.getFullName());
+            ir.setImplicatedStaffRoleSnapshot(reporter.getRole());
+            ir.setHrAccountabilityStatus("OPEN");
+        }
         ir = incidentRepository.save(ir);
         if (evidenceStorageService != null && ir.getEvidenceUrl() != null) {
             evidenceStorageService.linkEvidenceToIncident(ir.getEvidenceUrl(), ir.getId(), reporter.getUserId(), null);
@@ -175,31 +245,19 @@ public class IncidentService {
         recordIncidentAudit(ir, reporter, "INCIDENT_CREATED", "Created incident " + ir.getIncidentCode());
 
         // Separate staff error log (never merged into refund history)
-        if ("STAFF_ERROR".equals(group)) {
-            User errStaff = reporter;
-            if (req.getStaffErrorUserId() != null) {
-                errStaff = userRepository.findById(req.getStaffErrorUserId())
-                        .orElseThrow(() -> new BusinessException(HttpStatus.BAD_REQUEST, "STAFF_USER_NOT_FOUND",
-                                "Target staff user not found."));
-                String targetRole = errStaff.getRole() != null ? errStaff.getRole().trim().toUpperCase() : "";
-                if (!Set.of("STAFF", "MANAGER").contains(targetRole)) {
-                    throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_STAFF_TARGET",
-                            "Staff error log can only be attributed to STAFF or MANAGER accounts.");
-                }
-                if (errStaff.getCinemaId() != null && !errStaff.getCinemaId().equals(cinema.getCinemaId())) {
-                    throw new BusinessException(HttpStatus.FORBIDDEN, "BRANCH_ACCESS_DENIED",
-                            "Target staff user belongs to another cinema branch.");
-                }
-            }
+        if ("STAFF_ERROR".equals(group) && resolvedImplicatedStaff != null) {
             StaffErrorLog sel = new StaffErrorLog();
             sel.setCinema(cinema);
-            sel.setStaffUser(errStaff);
+            sel.setStaffUser(resolvedImplicatedStaff);
             sel.setReportedByUser(reporter);
             sel.setIncidentReport(ir);
             sel.setBooking(booking);
             sel.setErrorCategory(ir.getIncidentType());
             sel.setSeverity(severity);
             sel.setDescription(ir.getDescription());
+            sel.setEmployeeNameSnapshot(resolvedImplicatedStaff.getFullName());
+            sel.setEmployeeRoleSnapshot(resolvedImplicatedStaff.getRole());
+            sel.setShiftInfo(ir.getShiftInfo());
             sel.setStatus("LOGGED");
             staffErrorLogRepository.save(sel);
         }
@@ -251,12 +309,19 @@ public class IncidentService {
         }
 
         if (ir.getReportedByStaff() != null && ir.getReportedByStaff().getUserId().equals(manager.getUserId())) {
+            rerouteConflictOfInterest(ir, manager);
             throw new BusinessException(HttpStatus.FORBIDDEN, "SELF_VERIFICATION_FORBIDDEN",
                     "Maker-checker violation: Reporter cannot self-verify their own incident report.");
+        }
+        if (ir.getImplicatedStaffUserId() != null && ir.getImplicatedStaffUserId().equals(manager.getUserId())) {
+            rerouteConflictOfInterest(ir, manager);
+            throw new BusinessException(HttpStatus.FORBIDDEN, "SELF_VERIFICATION_FORBIDDEN",
+                    "Conflict of interest: Implicated manager cannot investigate or verify their own incident.");
         }
         List<StaffErrorLog> linkedErrorLogs = findStaffErrorLogsByIncident(ir.getId());
         for (StaffErrorLog sel : linkedErrorLogs) {
             if (sel.getStaffUser() != null && sel.getStaffUser().getUserId().equals(manager.getUserId())) {
+                rerouteConflictOfInterest(ir, manager);
                 throw new BusinessException(HttpStatus.FORBIDDEN, "SELF_VERIFICATION_FORBIDDEN",
                         "Maker-checker violation: Implicated user cannot self-verify a staff error incident.");
             }
@@ -459,6 +524,162 @@ public class IncidentService {
     }
 
     @PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")
+    public IncidentResponseDto requestStaffExplanation(Long incidentId, String prompt, Long managerUserId) {
+        User manager = requireManagerOrAdminUser(managerUserId);
+        IncidentReport ir = incidentRepository.findByIdForUpdate(incidentId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "INCIDENT_NOT_FOUND", "Incident not found."));
+        enforceBranchIfNotAdmin(manager, ir);
+        if (ir.getImplicatedStaffUserId() != null && ir.getImplicatedStaffUserId().equals(manager.getUserId())) {
+            rerouteConflictOfInterest(ir, manager);
+            throw new BusinessException(HttpStatus.FORBIDDEN, "CONFLICT_OF_INTEREST_FORBIDDEN",
+                    "Manager cannot investigate an incident involving their own conduct.");
+        }
+        String cleanPrompt = (prompt != null && !prompt.isBlank()) ? prompt.trim() : "Vui lòng cung cấp giải trình và minh chứng chi tiết.";
+        ir.setStatus("WAITING_FOR_INFORMATION");
+        ir.setStaffExplanationRequestedAt(LocalDateTime.now());
+        ir.setUpdatedBy(manager.getUserId());
+        final IncidentReport updatedIr = incidentRepository.save(ir);
+        appendVerification(updatedIr, manager, "STAFF_EXPLANATION_REQUESTED", null, cleanPrompt, null);
+        recordIncidentAudit(updatedIr, manager, "STAFF_EXPLANATION_REQUESTED", cleanPrompt);
+        if (userNotificationService != null && updatedIr.getImplicatedStaffUserId() != null) {
+            userRepository.findById(updatedIr.getImplicatedStaffUserId())
+                    .ifPresent(staff -> userNotificationService.notifyStaffExplanationRequested(staff, updatedIr, cleanPrompt));
+        }
+        return mapToDto(updatedIr);
+    }
+
+    @PreAuthorize("hasAnyRole('STAFF', 'MANAGER', 'ADMIN')")
+    public IncidentResponseDto submitStaffExplanation(Long incidentId, String explanation, String evidenceUrl, Long staffUserId) {
+        User staff = requireUser(staffUserId);
+        IncidentReport ir = incidentRepository.findByIdForUpdate(incidentId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "INCIDENT_NOT_FOUND", "Incident not found."));
+        enforceBranchIfNotAdmin(staff, ir);
+        if (explanation == null || explanation.isBlank()) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "EXPLANATION_REQUIRED", "Nội dung giải trình không được để trống.");
+        }
+        String cleanUrl = evidenceStorageService.sanitizeEvidenceUrl(evidenceUrl);
+        ir.setStaffExplanation(explanation.trim());
+        ir.setStaffExplanationSubmittedAt(LocalDateTime.now());
+        if (cleanUrl != null) {
+            ir.setEvidenceUrl(cleanUrl);
+        }
+        if ("REPORTED".equalsIgnoreCase(ir.getStatus())
+                || "PENDING_VERIFICATION".equalsIgnoreCase(ir.getStatus())
+                || "WAITING_FOR_INFORMATION".equalsIgnoreCase(ir.getStatus())
+                || "MORE_EVIDENCE_REQUIRED".equalsIgnoreCase(ir.getStatus())) {
+            ir.setStatus("UNDER_REVIEW");
+        }
+        ir.setUpdatedBy(staff.getUserId());
+        ir = incidentRepository.save(ir);
+        if (evidenceStorageService != null && cleanUrl != null) {
+            evidenceStorageService.linkEvidenceToIncident(cleanUrl, ir.getId(), staff.getUserId(), null);
+        }
+        appendVerification(ir, staff, "STAFF_EXPLANATION_SUBMITTED", null, explanation.trim(), cleanUrl);
+        recordIncidentAudit(ir, staff, "STAFF_EXPLANATION_SUBMITTED", "Staff submitted explanation");
+        if (userNotificationService != null && ir.getCinema() != null) {
+            List<User> branchMgrs = userRepository.findByRoleIgnoreCaseAndCinemaId("MANAGER", ir.getCinema().getCinemaId()).stream()
+                    .filter(u -> "ACTIVE".equalsIgnoreCase(u.getAccountStatus()))
+                    .toList();
+            userNotificationService.notifyManagerStaffExplanationSubmitted(branchMgrs, ir, staff);
+        }
+        return mapToDto(ir);
+    }
+
+    @PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")
+    public IncidentResponseDto concludeIncident(Long incidentId,
+                                                String targetStatus,
+                                                String causeClassification,
+                                                String managerFindings,
+                                                String compensationDecision,
+                                                Long compensationCostVnd,
+                                                String missingEvidenceNotes,
+                                                String hrAccountabilityStatus,
+                                                Long actorUserId) {
+        User manager = requireManagerOrAdminUser(actorUserId);
+        IncidentReport ir = incidentRepository.findByIdForUpdate(incidentId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "INCIDENT_NOT_FOUND", "Incident not found."));
+        enforceBranchIfNotAdmin(manager, ir);
+        if ((ir.getReportedByStaff() != null && ir.getReportedByStaff().getUserId().equals(manager.getUserId()))
+                || (ir.getImplicatedStaffUserId() != null && ir.getImplicatedStaffUserId().equals(manager.getUserId()))) {
+            rerouteConflictOfInterest(ir, manager);
+            throw new BusinessException(HttpStatus.FORBIDDEN, "CONFLICT_OF_INTEREST_FORBIDDEN",
+                    "Conflict of interest: Involved Manager cannot investigate or conclude this Incident.");
+        }
+
+        String cleanStatus = targetStatus != null ? targetStatus.trim().toUpperCase(Locale.ROOT) : "";
+        if (!VALID_CONCLUSION_STATUSES.contains(cleanStatus)) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_INCIDENT_STATUS",
+                    "Invalid conclusion status: " + cleanStatus);
+        }
+        if (causeClassification != null && !causeClassification.isBlank()) {
+            String cleanCause = causeClassification.trim().toUpperCase(Locale.ROOT);
+            if (!VALID_CAUSE_CLASSIFICATIONS.contains(cleanCause)) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_CAUSE_CLASSIFICATION",
+                        "Invalid cause classification: " + cleanCause);
+            }
+            ir.setCauseClassification(cleanCause);
+        }
+        ir.setStatus(cleanStatus);
+        ir.setManagerVerifiedBy(manager);
+        ir.setManagerDecidedAt(LocalDateTime.now());
+        if (managerFindings != null && !managerFindings.isBlank()) {
+            ir.setManagerFindings(managerFindings.trim());
+            ir.setManagerNote(managerFindings.trim());
+        }
+        if (compensationDecision != null && !compensationDecision.isBlank()) {
+            ir.setCompensationDecision(compensationDecision.trim().toUpperCase(Locale.ROOT));
+        }
+        if (missingEvidenceNotes != null) {
+            ir.setMissingEvidenceNotes(missingEvidenceNotes.trim());
+        }
+        if (hrAccountabilityStatus != null && !hrAccountabilityStatus.isBlank()) {
+            ir.setHrAccountabilityStatus(hrAccountabilityStatus.trim().toUpperCase(Locale.ROOT));
+        }
+        if (Set.of("VERIFIED", "RESOLVED", "CLOSED").contains(cleanStatus)) {
+            ir.setFinalConclusion("CONFIRMED");
+            ir.setManagerDecision("VERIFIED");
+        } else if (Set.of("UNCONFIRMED", "INSUFFICIENT_EVIDENCE", "REJECTED").contains(cleanStatus)) {
+            ir.setFinalConclusion(cleanStatus);
+            ir.setManagerDecision(cleanStatus);
+        }
+        ir.setUpdatedBy(manager.getUserId());
+        ir = incidentRepository.save(ir);
+
+        for (StaffErrorLog sel : findStaffErrorLogsByIncident(ir.getId())) {
+            sel.setVerifiedByManager(manager);
+            sel.setStatus(cleanStatus);
+            if (ir.getManagerFindings() != null) {
+                sel.setCorrectiveAction(ir.getManagerFindings());
+            }
+            if (compensationCostVnd != null && compensationCostVnd > 0) {
+                sel.setCompensationCostVnd(compensationCostVnd);
+            }
+            staffErrorLogRepository.save(sel);
+        }
+        appendVerification(ir, manager, "INCIDENT_CONCLUDED", cleanStatus,
+                ir.getManagerFindings() != null ? ir.getManagerFindings() : cleanStatus, null);
+        recordIncidentAudit(ir, manager, "INCIDENT_CONCLUDED_" + cleanStatus,
+                "Cause=" + ir.getCauseClassification() + ", Compensation=" + ir.getCompensationDecision());
+        return mapToDto(ir);
+    }
+
+    private void rerouteConflictOfInterest(IncidentReport ir, User conflictedManager) {
+        recordIncidentAudit(ir, conflictedManager, "CONFLICT_OF_INTEREST_REROUTED",
+                "Manager #" + conflictedManager.getUserId() + " blocked from self-investigation on " + ir.getIncidentCode());
+        if (userNotificationService != null && ir.getCinema() != null) {
+            List<User> recipients = new java.util.ArrayList<>(userRepository.findByRoleIgnoreCaseAndCinemaId("MANAGER", ir.getCinema().getCinemaId()).stream()
+                    .filter(u -> "ACTIVE".equalsIgnoreCase(u.getAccountStatus()) && !u.getUserId().equals(conflictedManager.getUserId()))
+                    .toList());
+            if (recipients.isEmpty()) {
+                recipients.addAll(userRepository.findByRoleIgnoreCase("ADMIN").stream()
+                        .filter(u -> "ACTIVE".equalsIgnoreCase(u.getAccountStatus()))
+                        .toList());
+            }
+            userNotificationService.notifyConflictOfInterestRerouted(recipients, ir, conflictedManager);
+        }
+    }
+
+    @PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")
     public void deleteIncident(Long incidentId, Long actorUserId) {
         User actor = requireManagerOrAdminUser(actorUserId);
         IncidentReport ir = incidentRepository.findByIdForUpdate(incidentId)
@@ -591,6 +812,25 @@ public class IncidentService {
         dto.setFinalConclusion(ir.getFinalConclusion());
         dto.setUpdatedBy(ir.getUpdatedBy());
         dto.setCreatedAt(ir.getCreatedAt());
+        dto.setCauseClassification(ir.getCauseClassification());
+        dto.setAffectedProductLabel(ir.getAffectedProductLabel());
+        dto.setImplicatedStaffUserId(ir.getImplicatedStaffUserId());
+        dto.setImplicatedStaffNameSnapshot(ir.getImplicatedStaffNameSnapshot());
+        dto.setImplicatedStaffRoleSnapshot(ir.getImplicatedStaffRoleSnapshot());
+        dto.setShiftInfo(ir.getShiftInfo());
+        dto.setPosTransactionRef(ir.getPosTransactionRef());
+        dto.setOrderCreatedAtSnapshot(ir.getOrderCreatedAtSnapshot());
+        dto.setPreparationTimeSnapshot(ir.getPreparationTimeSnapshot());
+        dto.setDeliveryTimeSnapshot(ir.getDeliveryTimeSnapshot());
+        dto.setStaffExplanation(ir.getStaffExplanation());
+        dto.setStaffExplanationRequestedAt(ir.getStaffExplanationRequestedAt());
+        dto.setStaffExplanationSubmittedAt(ir.getStaffExplanationSubmittedAt());
+        dto.setWitnessInfo(ir.getWitnessInfo());
+        dto.setManagerFindings(ir.getManagerFindings());
+        dto.setCompensationDecision(ir.getCompensationDecision());
+        dto.setLinkedRefundRequestId(ir.getLinkedRefundRequestId());
+        dto.setMissingEvidenceNotes(ir.getMissingEvidenceNotes());
+        dto.setHrAccountabilityStatus(ir.getHrAccountabilityStatus());
 
         List<IncidentVerification> trail = verificationRepository.findByIncidentReport_IdOrderByCreatedAtAsc(ir.getId());
         for (IncidentVerification v : trail) {

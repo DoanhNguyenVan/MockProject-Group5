@@ -85,8 +85,15 @@ public class PayOsPayoutService {
     @Autowired(required = false)
     private RefundLimitService refundLimitService;
 
+    @Autowired(required = false)
+    private UserNotificationService userNotificationService;
+
     public void setRefundLimitService(RefundLimitService refundLimitService) {
         this.refundLimitService = refundLimitService;
+    }
+
+    public void setUserNotificationService(UserNotificationService userNotificationService) {
+        this.userNotificationService = userNotificationService;
     }
 
     @Value("${payos.payout.mode:LIVE}")
@@ -140,7 +147,23 @@ public class PayOsPayoutService {
     @Autowired(required = false)
     private PayoutReconciliationLogRepository reconciliationLogRepository;
 
+    @Autowired(required = false)
+    private VoucherRecoveryService voucherRecoveryService;
+
+    @Autowired(required = false)
+    private RefundFinancialLedgerService ledgerService;
+
     private volatile boolean enforceLiveGuardsWithCustomTransport = false;
+
+    private volatile boolean enforceBalanceCheckWithCustomTransport = false;
+
+    public boolean isEnforceBalanceCheckWithCustomTransport() {
+        return enforceBalanceCheckWithCustomTransport;
+    }
+
+    public void setEnforceBalanceCheckWithCustomTransport(boolean enforceBalanceCheckWithCustomTransport) {
+        this.enforceBalanceCheckWithCustomTransport = enforceBalanceCheckWithCustomTransport;
+    }
 
     @Autowired(required = false)
     private LivePayoutGate livePayoutGate;
@@ -346,6 +369,7 @@ public class PayOsPayoutService {
 
     public PayOsPayoutTransaction initiateOrReconcilePayout(Long refundRequestId, Long actorUserId, String batchCode) {
         Long bookingId = resolveBookingIdForRequest(refundRequestId);
+        verifySufficientSourceWalletBalanceIfRequired(refundRequestId, actorUserId);
         PrepareResult prep;
         try {
             prep = txTemplate.execute(status -> prepareAttemptTx1(refundRequestId, bookingId, actorUserId, batchCode));
@@ -366,7 +390,86 @@ public class PayOsPayoutService {
 
         HttpOutcome outcome = executeHttpPost(prep.payloadMap(), prep.idempotencyKey(), prep.signature());
 
-        return txTemplate.execute(status -> finalizeOutcomeTx2(prep.txId(), refundRequestId, bookingId, outcome, actorUserId));
+        PayOsPayoutTransaction finalized = txTemplate.execute(status -> finalizeOutcomeTx2(prep.txId(), refundRequestId, bookingId, outcome, actorUserId));
+        if (finalized != null && "SUCCEEDED".equalsIgnoreCase(finalized.getStatus())) {
+            triggerDeferredVoucherRecoveryIfEligible(refundRequestId, actorUserId);
+        }
+        return finalized;
+    }
+
+    private void verifySufficientSourceWalletBalanceIfRequired(Long refundRequestId, Long actorUserId) {
+        boolean isLive = "LIVE".equalsIgnoreCase(trimSafe(mode));
+        boolean checkBalance = isLive && (customTransportExecutor == null || enforceBalanceCheckWithCustomTransport);
+        if (!checkBalance || refundRequestId == null) {
+            return;
+        }
+        BalancePrecheckInfo info = readOnlyTxTemplate.execute(status -> {
+            if (payoutRepository.findByActiveRequestLock(refundRequestId).isPresent()) {
+                return new BalancePrecheckInfo(true, 0L, null);
+            }
+            RefundRequest req = refundRequestRepository.findById(refundRequestId).orElse(null);
+            if (req == null) {
+                return new BalancePrecheckInfo(false, 0L, null);
+            }
+            long amt = req.getApprovedCashTotal() != null
+                    ? PurchaseSnapshotService.toVndLong(req.getApprovedCashTotal())
+                    : 0L;
+            Long cinemaId = req.getCinema() != null ? req.getCinema().getCinemaId() : null;
+            if (entityManager != null && TransactionSynchronizationManager.isActualTransactionActive()) {
+                entityManager.clear();
+            }
+            return new BalancePrecheckInfo(false, amt, cinemaId);
+        });
+        if (info == null || info.hasActiveLock() || info.amountVnd() <= 0L) {
+            return;
+        }
+
+        PayoutAccountBalanceDto bal = fetchPayoutAccountBalance();
+        if (bal == null || !bal.isLiveVerified() || isBlank(bal.getBalance())) {
+            return;
+        }
+        BigDecimal available = parseBalanceAmount(bal.getBalance());
+        if (available == null) {
+            return;
+        }
+        if (available.compareTo(BigDecimal.valueOf(info.amountVnd())) < 0) {
+            RefundAuditLog audit = new RefundAuditLog();
+            audit.setRefundRequestId(refundRequestId);
+            audit.setEntityType("REFUND_REQUEST");
+            audit.setEntityId(refundRequestId);
+            audit.setEventType("PAYOUT_BLOCKED_INSUFFICIENT_BALANCE");
+            audit.setActorUserId(actorUserId);
+            audit.setCinemaId(info.cinemaId());
+            audit.setDetailsJson(serializeAuditDetails(Map.of(
+                    "requiredAmountVnd", info.amountVnd(),
+                    "availableBalanceVnd", available.longValue()
+            )));
+            if (requiresNewTxTemplate != null) {
+                requiresNewTxTemplate.executeWithoutResult(s -> auditLogRepository.save(audit));
+            } else {
+                auditLogRepository.save(audit);
+            }
+            throw new BusinessException(HttpStatus.CONFLICT, "INSUFFICIENT_PAYOUT_BALANCE",
+                    "Số dư ví chi hộ PayOS không đủ để thực hiện chi trả ("
+                            + available.longValue() + " VND < " + info.amountVnd() + " VND).");
+        }
+    }
+
+    private record BalancePrecheckInfo(boolean hasActiveLock, long amountVnd, Long cinemaId) {}
+
+    private static BigDecimal parseBalanceAmount(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String cleaned = raw.replaceAll("[^0-9.]", "");
+        if (cleaned.isEmpty()) {
+            return null;
+        }
+        try {
+            return new BigDecimal(cleaned).setScale(0, java.math.RoundingMode.DOWN);
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     public PayOsPayoutTransaction reconcileTransaction(Long payoutTxId, Long actorUserId) {
@@ -411,7 +514,11 @@ public class PayOsPayoutService {
                 : effectiveBase + "/v1/payouts?referenceId=" + encodeQueryParam(snap.referenceId()) + "&limit=10&offset=0";
         HttpOutcome outcome = executeHttpGet(url);
 
-        return txTemplate.execute(status -> applyReconcileOutcomeTx(refundRequestId, bookingId, payoutTxId, snap.referenceId(), outcome, actorUserId, effectiveTrigger));
+        PayOsPayoutTransaction reconciled = txTemplate.execute(status -> applyReconcileOutcomeTx(refundRequestId, bookingId, payoutTxId, snap.referenceId(), outcome, actorUserId, effectiveTrigger));
+        if (reconciled != null && "SUCCEEDED".equalsIgnoreCase(reconciled.getStatus())) {
+            triggerDeferredVoucherRecoveryIfEligible(refundRequestId, actorUserId);
+        }
+        return reconciled;
     }
 
     /**
@@ -840,6 +947,9 @@ public class PayOsPayoutService {
             recordAudit(req, tx, "PAYOUT_WEBHOOK_" + tx.getStatus(), null);
             return PayoutWebhookOutcome.PROCESSED;
         });
+        if (outcome == PayoutWebhookOutcome.PROCESSED) {
+            triggerDeferredVoucherRecoveryIfEligible(target.refundRequestId(), null);
+        }
         return outcome != null ? outcome : PayoutWebhookOutcome.PROCESSED;
     }
 
@@ -1618,6 +1728,23 @@ public class PayOsPayoutService {
             recomputeOverallStatus(req);
             commitReservations(req.getId());
             refundEmailService.enqueuePayoutSucceededEmail(req, tx);
+            if (userNotificationService != null) {
+                userNotificationService.notifyPayoutSucceeded(req, tx);
+            }
+            if (ledgerService != null) {
+                long feeVnd = req.getFeeAmountVnd() != null ? req.getFeeAmountVnd() : 0L;
+                ledgerService.recordEntry(
+                        "PAYOUT_SUCCEEDED",
+                        "PAYOUT_SUCC:" + tx.getId(),
+                        req.getCinema() != null ? req.getCinema().getCinemaId() : null,
+                        req.getBooking() != null ? req.getBooking().getBookingId() : null,
+                        req.getId(),
+                        null, tx.getId(), null, null,
+                        tx.getAmount() != null ? tx.getAmount() : 0L,
+                        0L, feeVnd,
+                        Map.of("referenceId", tx.getReferenceId(), "payoutId", tx.getPayosPayoutId() != null ? tx.getPayosPayoutId() : "")
+                );
+            }
         } else if (Set.of("FAILED", "CANCELLED", "REVERSED").contains(upperTxnState)
                 || Set.of("FAILED", "REJECTED", "CANCELLED").contains(upperApproval)) {
             markPayoutFailed(tx, req, tx.getPayosResponseCode(),
@@ -1684,8 +1811,41 @@ public class PayOsPayoutService {
             recomputeOverallStatus(req);
             refundRequestRepository.save(req);
             releaseReservations(req.getId(), "Payout failed (" + code + "): " + reason);
+            if (ledgerService != null) {
+                ledgerService.recordEntry(
+                        "PAYOUT_FAILED",
+                        "PAYOUT_FAIL:" + tx.getId(),
+                        req.getCinema() != null ? req.getCinema().getCinemaId() : null,
+                        req.getBooking() != null ? req.getBooking().getBookingId() : null,
+                        req.getId(),
+                        null, tx.getId(), null, null,
+                        tx.getAmount() != null ? tx.getAmount() : 0L,
+                        0L, 0L,
+                        Map.of("code", code != null ? code : "", "reason", sanitizeErrorBody(reason))
+                );
+            }
         }
         payoutRepository.save(tx);
+    }
+
+    private void triggerDeferredVoucherRecoveryIfEligible(Long refundRequestId, Long actorUserId) {
+        if (voucherRecoveryService == null || refundRequestId == null) {
+            return;
+        }
+        try {
+            RefundRequest latest = refundRequestRepository.findById(refundRequestId).orElse(null);
+            if (latest == null) return;
+            boolean hasVoucher = latest.getApprovedVoucherTotal() != null
+                    && latest.getApprovedVoucherTotal().compareTo(BigDecimal.ZERO) > 0;
+            String vStatus = latest.getVoucherStatus() != null ? latest.getVoucherStatus().trim().toUpperCase(Locale.ROOT) : "";
+            if (hasVoucher && "SUCCEEDED".equalsIgnoreCase(latest.getPayoutStatus())
+                    && !"GENERATED".equals(vStatus) && !"ISSUED".equals(vStatus)) {
+                voucherRecoveryService.generateRecoveryVoucher(refundRequestId, null, actorUserId);
+            }
+        } catch (Exception ex) {
+            log.error("Deferred voucher recovery failed after payout SUCCEEDED for refundRequestId={}: {}",
+                    refundRequestId, sanitizeLogToken(ex.getMessage()));
+        }
     }
 
     private static boolean isCompletedApprovalState(String approvalState) {

@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="_csrf" th:content="${_csrf != null ? _csrf.token : ''}" content="">
+  <meta name="_csrf_header" th:content="${_csrf != null ? _csrf.headerName : 'X-CSRF-TOKEN'}" content="X-CSRF-TOKEN">
+  <title>Refund Request Detail | BOX Cinema</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="/css/main.css?v=20261113c" th:href="@{/css/main.css(v='20261113c')}">
+  <link rel="stylesheet" href="/css/refund-ui.css?v=1.0" th:href="@{/css/refund-ui.css(v='1.0')}">
+  <style>
+    body { background-color: var(--box-bg-primary); color: var(--box-text-primary); }
+    .cust-rfd-wrap { max-width: 1140px; margin: 28px auto 48px; padding: 0 16px; }
+  </style>
+</head>
+<body>
+  <header th:replace="~{fragments/navbar :: navbar}"></header>
+  <main id="main-content" class="cust-rfd-wrap" data-customer-refund-page="detail" th:attr="data-request-code=${requestCode}">
+    <nav aria-label="breadcrumb" class="mb-2">
+      <ol class="breadcrumb small mb-0">
+        <li class="breadcrumb-item"><a href="/" class="text-secondary text-decoration-none">Home</a></li>
+        <li class="breadcrumb-item"><a href="/my-refunds" class="text-secondary text-decoration-none">My Refund Requests</a></li>
+        <li class="breadcrumb-item active text-light" aria-current="page" th:text="${requestCode}">Detail</li>
+      </ol>
+    </nav>
+
+    <div id="custDetailBanner" class="d-none mb-3"></div>
+    <div id="custDetailError" class="alert alert-danger d-none"></div>
+
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+      <div>
+        <h1 class="h3 fw-bold text-white mb-1" id="custDetailTitle" th:text="'Refund Request ' + ${requestCode}">Refund Request Detail</h1>
+        <div id="custDetailSubtitle" class="small text-secondary">Loading details...</div>
+      </div>
+      <div class="d-flex gap-2 flex-wrap">
+        <a id="btnCustViewBookingTop" href="/booking/history" class="btn btn-sm btn-outline-light">View Booking</a>
+        <a href="/my-refunds" class="btn btn-sm btn-outline-secondary">&larr; Back to List</a>
+      </div>
+    </div>
+
+    <!-- Two-column desktop, single-column mobile -->
+    <div class="row g-3">
+      <div class="col-12 col-lg-8">
+        <!-- Refund Request Information -->
+        <section id="custSec1Info" class="rfd-panel p-3 mb-3">
+          <h2 class="h6 text-white mb-3">Refund Request Information</h2>
+          <div id="custSec1Body" class="small text-light">Loading...</div>
+        </section>
+
+        <!-- Movie, Cinema, Showtime, Seats & F&B/Combo -->
+        <section id="custSec2Booking" class="rfd-panel p-3 mb-3">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <h2 class="h6 text-white mb-0">Booking &amp; Showtime Details</h2>
+            <a id="btnCustViewBookingInline" href="/booking/history" class="btn btn-sm btn-outline-light">View Booking</a>
+          </div>
+          <div id="custSec2Body" class="small text-light">Loading...</div>
+        </section>
+
+        <!-- Payment Breakdown & Voucher Allocation -->
+        <section id="custSec3Payment" class="rfd-panel p-3 mb-3">
+          <h2 class="h6 text-white mb-3">Payment Breakdown</h2>
+          <div id="custDetailItems" class="small text-light">Loading...</div>
+        </section>
+
+        <!-- Requested & Approved Amounts -->
+        <section id="custSec4Amounts" class="rfd-panel p-3 mb-3">
+          <h2 class="h6 text-white mb-3">Refund Amounts</h2>
+          <div id="custSec4Body" class="small text-light">Loading...</div>
+          <div id="custVoucherBenefitBox" class="rfd-subcard mt-3 small d-none"></div>
+        </section>
+
+        <section id="custFnbCompensationCard" class="rfd-panel p-3 mb-3 d-none">
+          <h2 class="h6 text-white mb-2">F&amp;B Compensation</h2>
+          <div id="custFnbCasesList" class="small text-secondary"></div>
+        </section>
+
+        <!-- Current Processing Status -->
+        <section id="custSec5Status" class="rfd-panel p-3 mb-3">
+          <h2 class="h6 text-white mb-2">Processing Status</h2>
+          <div id="custDetailStatusBadge" class="mb-2"></div>
+          <div id="custSec5Note" class="small text-secondary"></div>
+        </section>
+
+        <!-- Decision Explanation / Additional Information Request -->
+        <section id="custSec6Explanation" class="rfd-panel p-3 mb-3 d-none">
+          <h2 class="h6 text-white mb-2">Decision &amp; Additional Information</h2>
+          <div id="custRejectionBox" class="alert alert-danger d-none mb-2"></div>
+          <div id="custSec6ExplanationBody" class="small text-light"></div>
+        </section>
+
+        <!-- Evidence Attachments -->
+        <section id="custSec7Evidence" class="rfd-panel p-3 mb-3 d-none">
+          <h2 class="h6 text-white mb-3">Evidence Attachments</h2>
+          <div id="custSec7Body" class="small text-secondary"></div>
+        </section>
+
+        <!-- Refund Processing Timeline -->
+        <section id="custSec8Timeline" class="rfd-panel p-3 mb-3">
+          <h2 class="h6 text-white mb-3">Status History</h2>
+          <div id="custDetailTimeline" class="small text-secondary">Loading...</div>
+        </section>
+
+        <!-- Related Appeal Information -->
+        <section id="custSec9Appeal" class="rfd-panel p-3 mb-3 d-none">
+          <h2 class="h6 text-white mb-3">Appeal Information</h2>
+          <div id="custDetailAppeals" class="small text-secondary"></div>
+        </section>
+      </div>
+
+      <div class="col-12 col-lg-4">
+        <div class="rfd-panel p-3 mb-3">
+          <h2 class="h6 text-white mb-2">Actions</h2>
+          <div id="custPrimaryActionSlot" class="d-grid gap-2 mb-3"></div>
+          <hr class="border-secondary border-opacity-25">
+          <h3 class="h6 text-white mb-2 small">Payout Bank Account</h3>
+          <div id="custDetailBankInfo" class="small text-secondary">—</div>
+          <form id="custBankConfirmForm" class="d-none mt-3 pt-2 border-top border-secondary border-opacity-25">
+            <div class="small text-warning fw-semibold mb-2">Confirm Payout Bank Account</div>
+            <label for="custBankBinSelect" class="form-label small text-secondary mb-1">Bank</label>
+            <select id="custBankBinSelect" class="form-select form-select-sm form-select-dark mb-2" required>
+              <option value="">-- Select Bank --</option>
+            </select>
+            <label for="custBankAccountInput" class="form-label small text-secondary mb-1">Account Number</label>
+            <input type="text" id="custBankAccountInput" class="form-control form-control-sm form-control-dark mb-2" autocomplete="off" required placeholder="Enter bank account number">
+            <label for="custBankConfirmInput" class="form-label small text-secondary mb-1">Confirm Account Number</label>
+            <input type="text" id="custBankConfirmInput" class="form-control form-control-sm form-control-dark mb-2" autocomplete="off" required placeholder="Re-enter bank account number">
+            <label for="custBankHolderInput" class="form-label small text-secondary mb-1">Account Holder Name (UPPERCASE, NO ACCENTS)</label>
+            <input type="text" id="custBankHolderInput" class="form-control form-control-sm form-control-dark mb-2" required placeholder="NGUYEN VAN A">
+            <button type="submit" id="btnCustBankSave" class="btn btn-sm btn-warning text-dark w-100 fw-semibold">Confirm Bank Account</button>
+            <div id="custBankSaveStatus" class="d-none mt-2 small"></div>
+          </form>
+        </div>
+
+        <div class="rfd-panel p-3" id="custReplyCard">
+          <h2 class="h6 text-white mb-2">Communication</h2>
+          <div id="custDetailComms" class="small text-secondary mb-3">No messages yet.</div>
+          <form id="custReplyForm" class="d-none">
+            <label for="custReplyMessage" class="form-label small text-light">Additional Information <span class="text-danger">*</span></label>
+            <textarea id="custReplyMessage" class="form-control form-control-sm form-control-dark mb-2" rows="3" required placeholder="Provide additional details..."></textarea>
+            <label for="custReplyEvidenceFile" class="form-label small text-secondary">Attach Supporting Evidence (PNG, JPG, WEBP, or PDF)</label>
+            <input type="file" id="custReplyEvidenceFile" class="form-control form-control-sm form-control-dark mb-2" accept="image/png,image/jpeg,image/webp,application/pdf">
+            <input type="hidden" id="custReplyEvidenceUrl" value="">
+            <div id="custReplyUploadStatus" class="small text-secondary mb-2"></div>
+            <button type="submit" id="btnCustReplySubmit" class="btn btn-sm btn-info w-100 fw-semibold">Submit Additional Info</button>
+            <div id="custReplyStatus" class="d-none mt-2"></div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </main>
+  <script type="module" src="/js/modules/customer-refunds.js?v=2.0" th:src="@{/js/modules/customer-refunds.js(v='2.0')}"></script>
+  <script type="module" src="/js/modules/fnb-ledger-ops.js?v=1.0" th:src="@{/js/modules/fnb-ledger-ops.js(v='1.0')}"></script>
+</body>
+</html>

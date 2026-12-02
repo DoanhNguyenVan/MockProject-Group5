@@ -78,6 +78,18 @@ public class StaffIncidentApiController {
                 userId));
     }
 
+    @PostMapping("/{id}/explanation")
+    public ResponseEntity<IncidentResponseDto> submitExplanation(
+            @PathVariable Long id,
+            @RequestBody Map<String, String> body) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId();
+        return ResponseEntity.ok(incidentService.submitStaffExplanation(
+                id,
+                body != null ? body.get("explanation") : null,
+                body != null ? body.get("evidenceUrl") : null,
+                userId));
+    }
+
     @PostMapping("/evidence-upload")
     public ResponseEntity<Map<String, String>> uploadEvidence(
             @RequestParam("file") MultipartFile file,

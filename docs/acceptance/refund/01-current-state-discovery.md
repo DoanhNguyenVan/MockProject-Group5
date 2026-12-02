@@ -366,3 +366,46 @@ The working tree already contains substantial, well-tested building blocks that 
 | **Appeals Workflow** | Repo has `resolveAppealByAdmin` in `IncidentService`. | **VERIFIED**: Existing appeal in `IncidentService` is only for *Staff appealing a Manager's incident verification*. **Customer Refund Request Appeals** (`APPEAL_SUBMITTED`, `APPEAL_UNDER_REVIEW`, `APPEAL_ACCEPTED -> UNDER_REVIEW`, `APPEAL_REJECTED -> REJECTED`) do **not** exist yet. |
 | **Rate Limiting `Retry-After`** | `RefundService` already has `enforcePublicRateLimit`. | **VERIFIED**: `RefundService` throws `BusinessException(429)` **without** setting the `Retry-After` HTTP header, and uses `10/5m` instead of `5/customer/10m` and `20/IP/h`. |
 | **Evidence Download Security** | `EvidenceStorageService` stores files outside webroot with magic-byte check. | **VERIFIED**: Magic-byte check and outside-webroot storage exist, **but** double extensions (`a.php.jpg`) are not blocked, `/api/refunds/public/evidence/{filename}` is `permitAll()` (unauthenticated), and there is no malware/quarantine status table or download audit log. |
+
+---
+
+## 11. Post-Implementation Master Architecture Inventory (Stage 11 Update — `2026-12-01`)
+
+All initial discovery gaps above have been resolved through migrations `v7`, `v8`, `v9`, and `v10`:
+
+| Domain | Completed & Verified Modules |
+|---|---|
+| **Voucher Invariant & Timing (`v7`, `v10`)** | `OrderVoucherRedemption` (`UNIQUE(booking_id)`), Hamilton Largest-Remainder allocation in `PurchaseSnapshotService`, scope/cinema inheritance and terminal-payout gating in `VoucherRecoveryService`, `PayOsPayoutService`, and `RefundService`. |
+| **F&B Compensation & Protection (`v10`)** | `FnbCompensationCase`, `FnbPolicyConfig` (`FNB_COMPLAINT_WINDOW_HOURS=24`), `FnbCompensationService` (mandatory refund enforcement `409 MANDATORY_REFUND_UNAVAILABLE_ITEM`, voluntary substitute offer & Customer Accept/Decline, replacement duplicate guard `409 DUPLICATE_COMPENSATION_FORBIDDEN`, `FNB_UNAVAILABLE_IMMEDIATE` deadline bypass, combo component allocation & missing-pricing flag). |
+| **Staff Error & Incident Accountability (`v7`, `v10`)** | Extended `IncidentReport` & `StaffErrorLog`, `IncidentService` (6 cause classifications, Section 7.5 statuses, Staff report/explanation separation, Conflict-of-Interest `403 CONFLICT_OF_INTEREST_FORBIDDEN` + `CONFLICT_OF_INTEREST_REROUTED`, non-blocking Customer remedy when HR is `OPEN`). |
+| **Manager Governance & Replacement (`v8`, `v9`)** | `CinemaRefundAuthorityService`, `ManagerGovernanceService`, `OperationalAnomalyService`, removal of `500k`/`2M`/`5M`/`10M` limits, `/admin/managers/**` governance UI & 5-section profile. |
+| **Immutable Financial Ledger (`v10`)** | Append-only `refund_financial_ledger` (`RefundFinancialLedgerService`) with idempotency keys across reservations, payouts, fees, voucher restorations, and F&B replacements. |
+| **External Blockers Remaining (`BLOCKED` until Operator Action)** | Live PayOS Payout KYC/credentials/IP whitelist/Bảo Kim funding, contractual `PAYOS_PAYOUT_LIVE_FEE_POLICY` confirmation, Redis/ClamAV external daemons if scaled multi-node. |
+
+---
+
+## 12. Final Master Evidence-Based Gap Matrix (`2026-12-01` Post-Stage-12 Reconciliation)
+
+Inspected directly against `main` working tree (`v1`–`v11` schema), REST controllers, services, frontend JS/HTML modules, and observed verification suites (`83/83` Clean 17-Class Backend Suite + `40/40` 10-Suite Frontend Suite):
+
+| Feature | Existing Implementation | Verified | Missing or Defective | Action Taken |
+|---|---|---|---|---|
+| **Ticket refunds** | `RefundService`, `RefundApprovalTxService`, `RefundDeadlineService` (`72h` + late-incident + `USED` allowed w/ incident) | **PASS** | None | Retained & verified in `FinalRefundUserJourneysIntegrationTest` & `MassIncidentShowtimeCancellationIntegrationTest` |
+| **One voucher per order** | `OrderVoucherRedemption` (`UNIQUE(booking_id)` `uk_ovr_booking_id`), `OrderVoucherAllocation`, checkout + DB uniqueness | **PASS** | None | Retained & verified (`PurchaseSnapshotServiceTest` 3/3) |
+| **Voucher restoration** | `VoucherRecoveryService`, `PayOsPayoutService` deferred trigger (`409 CASH_PAYOUT_NOT_COMPLETED` before cash payout succeeds) | **PASS** | None | Retained & verified (`MasterRefundFnbIncidentLedgerIntegrationTest`, `MassIncidentShowtimeCancellationIntegrationTest`) |
+| **F&B refunds** | `FnbCompensationService` (`409 MANDATORY_REFUND_UNAVAILABLE_ITEM`, voluntary substitute Accept/Decline, Case A/B/C on cancelled showtimes) | **PASS** | None | Extended cleanly in `ScreeningCancellationService` (Cases A/B refunded, Case B waste logged, Case C delivered excluded) |
+| **Combo partial refunds** | `BookingFoodItemComponent` stored allocations, `PurchaseSnapshotService` Largest-Remainder, missing-pricing investigation flag | **PASS** | None | Reused stored component allocations in both `FnbCompensationService` & `ScreeningCancellationService` |
+| **Employee Incident management** | `IncidentService`, 6 causes, Staff report/explanation separation, `CONFLICT_OF_INTEREST_FORBIDDEN`, non-blocking HR | **PASS** | None | Retained & verified (`MasterRefundFnbIncidentLedgerIntegrationTest`) |
+| **Showtime cancellation** | `ScreeningCancellationService`, `IncidentAffectedShowtime`, `IncidentAffectedBooking`, `screening-cancellation.html`, 7-tab dashboard | **PASS** | None | Built & verified (`MassIncidentShowtimeCancellationIntegrationTest`) |
+| **Bulk refund processing** | `ScreeningCancellationService.executeBulkApproval` (`REQUIRES_NEW` independent), `RefundService.executeBatchPayout`, `bulk-refunds.html` | **PASS** | Admin header needed direct shortcuts to Mass Incident & Bulk Processing | Added `/manager/incidents/screening-cancellation` & `/manager/refunds/bulk` links on `templates/admin/refunds.html` |
+| **Bulk notifications/email** | `EmailOutbox` (`incident_id`, `template_version`, `last_attempt_at`), `RefundEmailService.enqueueShowtimeCancellationNoticeEmail`, `UserNotificationService` | **PASS** | None | Built & verified (`SHOWTIME_CANCEL_NOTICE` dedup key, Vietnamese subject, failed-only retry) |
+| **Customer appeals** | `RefundAppealService`, `/my-refunds/{code}/appeal`, `/my-refunds/appeals/{appealCode}`, Manager & Replacement Admin resolution | **PASS** | Customers on auto-generated incident refunds also needed inline bank confirmation on `refund-detail.html` | Added inline `#custBankConfirmForm` wired to `PUT /api/refunds/public/{code}/bank-account` when `bankAccountEditable=true` |
+| **Notification center** | `UserNotificationService`, navbar bell dropdown, `/notifications`, deep-link URLs to refund/appeal details | **PASS** | None | Extended with `SHOWTIME_CANCELLED` individualized notifications |
+| **Manager authority** | `CinemaRefundAuthorityService`, legacy 500k/2M/5M/10M thresholds disabled (`internal-approval-limits-enabled=false`) | **PASS** | `RefundService.previewBatchPayout` used single `actor.getCinemaId()` check | Updated to delegate Manager scope to `CinemaRefundAuthorityService` |
+| **Admin Manager management** | `AdminManagerApiController`, `AdminManagerPageController`, `ManagerGovernanceService`, `/admin/managers/**`, 5-section profile | **PASS** | None | Retained & verified (`AdminManagerGovernanceIntegrationTest`) |
+| **Manager assignment/handover** | `manager_cinema_assignments` (`active_pair_lock`), `manager_handovers`, Replacement Takeover, anomaly alerts | **PASS** | None | Retained & verified (`AdminManagerGovernanceIntegrationTest`) |
+| **Financial ledger** | Append-only `refund_financial_ledger` (`RefundFinancialLedgerService`) with unique `idempotency_key` | **PASS** | None | Extended with `MASS_REFUND_CASE_CREATED` idempotent ledger entries |
+| **PayOS Production Payout** | `PayOsPayoutService` (LIVE/MOCK gate, separate `PAYOS_PAYOUT_*` keys, HMAC `x-signature`, `SENDER_PAYS` preflight) | **PASS (Code) / BLOCKED (Live External Activation)** | Requires external PayOS KYC, egress IP allowlist, Bảo Kim funding & live secret provisioning | Documented in `04-live-test-guide.md`; zero real money moved by AI |
+| **Reconciliation** | `PayOsPayoutService.reconcileTransaction`, `ScheduledReconcile`, `UNKNOWN` non-resubmit, webhook HMAC & replay protection | **PASS** | None | Verified in `MassIncidentShowtimeCancellationIntegrationTest` & `AdminManagerGovernanceIntegrationTest` |
+| **Security** | RBAC, Cinema isolation, IDOR guards, AES-256-GCM bank encryption, magic-byte upload scan + quarantine, `429 Retry-After`, CSV neutralization | **PASS** | Doc comment mention of `innerHTML` in `customer-refunds.js` | Verified zero HTML injection sinks across all refund/governance JS modules |
+| **Final regression** | 17-class Clean Backend Suite (**83/83 PASS**) + 10-suite Frontend Suite (**40/40 PASS**) + live runtime server verification | **PASS** | Legacy pre-Stage-8 & unrelated collection/checkin tests (`NOT RUN` / out of refund scope) | Recorded transparently in `03-testing-security-results.md` & `05-final-acceptance-report.md` |

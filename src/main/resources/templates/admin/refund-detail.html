@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{admin/fragments/admin-shell :: head('Refund Detail')}"></head>
+<body class="admin-page">
+  <div class="admin-shell">
+    <aside th:replace="~{admin/fragments/admin-shell :: sidebar('refunds')}"></aside>
+    <section class="admin-content">
+      <header th:replace="~{admin/fragments/admin-shell :: topbar('Refund Detail', null, '/admin/refunds')}"></header>
+      <div class="admin-content-body" id="refundDetailPageRoot" data-role-scope="admin" th:attr="data-refund-id=${refundId}">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+          <div>
+            <nav aria-label="breadcrumb">
+              <ol class="breadcrumb small mb-1">
+                <li class="breadcrumb-item"><a href="/admin/refunds" class="text-secondary text-decoration-none">Refund Management</a></li>
+                <li class="breadcrumb-item active text-light" aria-current="page" th:text="'Refund #' + ${refundId}">Detail</li>
+              </ol>
+            </nav>
+          </div>
+          <a href="/admin/refunds" class="btn btn-sm btn-outline-light">&larr; Back to Refund List</a>
+        </div>
+
+        <div id="refundDetailError" class="alert alert-danger py-2 small d-none"></div>
+        <div id="refundDetailContainer">
+          <div class="rfd-panel text-center text-secondary py-5 small">Loading refund details...</div>
+        </div>
+
+        <!-- Live PayOS Confirmation Modal -->
+        <div id="payoutConfirmModal" class="rfd-modal-backdrop d-none" role="dialog" aria-modal="true">
+          <div class="rfd-modal-card border-danger p-4" style="max-width:860px;">
+            <h5 id="confirmModalTitle" class="text-white mb-2">Confirm PayOS Live Payout</h5>
+            <div class="alert alert-danger py-2 small fw-semibold mb-2">
+              Real-Money Transfer Warning: Dispatches an irreversible live PayOS payout to the verified customer bank account.
+            </div>
+            <div class="d-flex gap-3 mb-3 small text-light flex-wrap">
+              <span>Eligible requests: <strong id="confirmSelectedCount" class="text-info">1</strong></span>
+              <span>Payout total: <strong id="confirmSelectedTotal" class="text-warning">0 VND</strong></span>
+            </div>
+            <div id="confirmElevenFieldsGrid" class="p-3 mb-3 rounded border border-secondary bg-black bg-opacity-25 small text-light"></div>
+            <div id="confirmSourceBalanceNote" class="alert alert-secondary py-2 small mb-2">Checking PayOS source wallet balance...</div>
+            <div id="confirmFeeBlockedBanner" class="alert alert-danger py-2 small d-none"></div>
+            <textarea id="confirmNoteInput" class="form-control form-control-dark mb-3" rows="2" placeholder="Payout decision note (optional)..."></textarea>
+            <div class="form-check mb-3">
+              <input type="checkbox" id="confirmExplicitHumanCheck" class="form-check-input">
+              <label for="confirmExplicitHumanCheck" class="form-check-label small text-warning fw-semibold">I confirm I have verified beneficiary details, transfer fee, source balance, and authorize this PayOS payout.</label>
+            </div>
+            <div id="confirmModalError" class="alert alert-danger py-2 small d-none"></div>
+            <div class="d-flex justify-content-end gap-2">
+              <button id="btnConfirmCancel" type="button" class="btn btn-outline-secondary">Cancel</button>
+              <button id="btnConfirmExecute" type="button" class="btn btn-success fw-semibold">Confirm Payout</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Admin Replacement Takeover Modal -->
+        <div id="adminTakeoverModal" class="rfd-modal-backdrop d-none" role="dialog" aria-modal="true" style="padding-top:48px;">
+          <div class="rfd-modal-card border-warning p-4" style="max-width:560px;">
+            <h5 class="text-warning mb-2">Confirm Operations Takeover</h5>
+            <div id="takeoverRequestSummary" class="small text-secondary mb-3"></div>
+            <label for="takeoverReasonInput" class="form-label small text-light">Takeover reason (required):</label>
+            <textarea id="takeoverReasonInput" class="form-control form-control-dark mb-3" rows="3" placeholder="Enter reason for taking over operations..."></textarea>
+            <div id="takeoverModalError" class="alert alert-danger py-2 small d-none"></div>
+            <div class="d-flex justify-content-end gap-2">
+              <button id="btnTakeoverCancel" type="button" class="btn btn-outline-secondary">Cancel</button>
+              <button id="btnTakeoverConfirm" type="button" class="btn btn-warning fw-semibold text-dark">Confirm Takeover</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script type="module" src="/js/modules/refund-detail-page.js?v=1.0" th:src="@{/js/modules/refund-detail-page.js(v='1.0')}"></script>
+</body>
+</html>

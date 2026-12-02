@@ -3,6 +3,7 @@ package com.boxcinema.refund.dto;
 import java.time.LocalDate;
 
 public class RefundLimitSummaryDto {
+    private boolean internalLimitsEnabled;
     private LocalDate quotaDate;
     private Long managerPerRequestLimitVnd;
 
@@ -26,6 +27,14 @@ public class RefundLimitSummaryDto {
     private Long incidentReservedVnd;
     private Long incidentReleasedVnd;
     private Long incidentAvailableVnd;
+
+    public boolean isInternalLimitsEnabled() {
+        return internalLimitsEnabled;
+    }
+
+    public void setInternalLimitsEnabled(boolean internalLimitsEnabled) {
+        this.internalLimitsEnabled = internalLimitsEnabled;
+    }
 
     public LocalDate getQuotaDate() {
         return quotaDate;

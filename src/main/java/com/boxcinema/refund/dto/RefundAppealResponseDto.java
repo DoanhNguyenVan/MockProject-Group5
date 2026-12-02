@@ -12,8 +12,16 @@ public class RefundAppealResponseDto {
     private String refundRequestStatus;
     private Long cinemaId;
     private String cinemaName;
+    private String movieTitle;
+    private LocalDateTime showtimeStartAt;
+    private java.math.BigDecimal requestedCashAmount;
+    private java.math.BigDecimal approvedCashAmount;
     private Long customerUserId;
+    private String customerName;
     private String purchaseEmail;
+    private String originalRejectionReason;
+    private LocalDateTime rejectedAt;
+    private LocalDateTime appealDeadlineAt;
     private String appealReason;
     private String evidenceUrl;
     private String status;
@@ -22,6 +30,7 @@ public class RefundAppealResponseDto {
     private String reviewedByName;
     private LocalDateTime reviewedAt;
     private String decisionNote;
+    private String internalNote;
     private LocalDateTime submittedAt;
     private LocalDateTime updatedAt;
     private List<AppealHistoryItemDto> history;
@@ -268,4 +277,31 @@ public class RefundAppealResponseDto {
     public void setHistory(List<AppealHistoryItemDto> history) {
         this.history = history;
     }
+
+    public String getCustomerName() { return customerName; }
+    public void setCustomerName(String customerName) { this.customerName = customerName; }
+
+    public String getOriginalRejectionReason() { return originalRejectionReason; }
+    public void setOriginalRejectionReason(String originalRejectionReason) { this.originalRejectionReason = originalRejectionReason; }
+
+    public LocalDateTime getRejectedAt() { return rejectedAt; }
+    public void setRejectedAt(LocalDateTime rejectedAt) { this.rejectedAt = rejectedAt; }
+
+    public LocalDateTime getAppealDeadlineAt() { return appealDeadlineAt; }
+    public void setAppealDeadlineAt(LocalDateTime appealDeadlineAt) { this.appealDeadlineAt = appealDeadlineAt; }
+
+    public String getInternalNote() { return internalNote; }
+    public void setInternalNote(String internalNote) { this.internalNote = internalNote; }
+
+    public String getMovieTitle() { return movieTitle; }
+    public void setMovieTitle(String movieTitle) { this.movieTitle = movieTitle; }
+
+    public LocalDateTime getShowtimeStartAt() { return showtimeStartAt; }
+    public void setShowtimeStartAt(LocalDateTime showtimeStartAt) { this.showtimeStartAt = showtimeStartAt; }
+
+    public java.math.BigDecimal getRequestedCashAmount() { return requestedCashAmount; }
+    public void setRequestedCashAmount(java.math.BigDecimal requestedCashAmount) { this.requestedCashAmount = requestedCashAmount; }
+
+    public java.math.BigDecimal getApprovedCashAmount() { return approvedCashAmount; }
+    public void setApprovedCashAmount(java.math.BigDecimal approvedCashAmount) { this.approvedCashAmount = approvedCashAmount; }
 }

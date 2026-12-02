@@ -1,39 +1,51 @@
 <!DOCTYPE html>
-<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{admin/fragments/admin-shell :: head('Refunds &amp; Payouts')}"></head>
 <body class="admin-page">
   <div class="admin-shell">
     <aside th:replace="~{admin/fragments/admin-shell :: sidebar('refunds')}"></aside>
     <section class="admin-content">
       <header th:replace="~{admin/fragments/admin-shell :: topbar('Refunds &amp; Payouts', null, '/admin/refunds')}"></header>
-      <div class="admin-content-body" id="refundOpsRoot" data-role-scope="admin" data-ops-mode="refunds">
+      <div class="admin-content-body" id="refundOpsRoot" data-role-scope="admin" data-ops-mode="refunds" th:attr="data-active-tab=${activeTab}">
+        <nav aria-label="breadcrumb" class="mb-2">
+          <ol class="breadcrumb small mb-0">
+            <li class="breadcrumb-item"><a href="/admin" class="text-secondary text-decoration-none">Admin</a></li>
+            <li class="breadcrumb-item active text-light" aria-current="page">Refunds &amp; PayOS Payouts</li>
+          </ol>
+        </nav>
         <div class="admin-page-heading mb-3">
           <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
             <div>
-              <p class="admin-eyebrow">SYSTEM-WIDE FINANCIAL OPERATIONS</p>
-              <h1>Quản lý Hoàn tiền &amp; Duyệt chi PayOS Payout</h1>
-              <p>Kiểm tra sàng lọc 2 bước, hạn mức đặt chỗ nguyên tử, kháng nghị hoàn tiền, bảo đảm 100% phí nhận và đối soát PayOS Payout theo thời gian thực.</p>
+              <p class="admin-eyebrow">FINANCIAL OPERATIONS</p>
+              <h1>Refund Management &amp; Payouts</h1>
+              <p>Review refund requests, process PayOS payouts, and track financial records.</p>
             </div>
-            <span id="opsPayoutPreflightBadge" class="badge bg-danger py-2 px-3">LIVE_PAYOUT_ENABLED: TRUE • Mode: LIVE</span>
+            <div class="rfd-quick-links">
+              <span id="opsPayoutPreflightBadge" class="d-none">LIVE_PAYOUT_ENABLED: TRUE • Mode: LIVE</span>
+              <a href="/admin/appeals" class="btn btn-sm btn-outline-light">Manage Appeals</a>
+              <a href="/manager/incidents/screening-cancellation" class="btn btn-sm btn-outline-light">Screening Cancellation</a>
+              <a href="/manager/refunds/bulk" class="btn btn-sm btn-outline-light">Bulk Refunds</a>
+              <a href="/admin/activity-logs" class="btn btn-sm btn-outline-secondary">Audit Logs</a>
+            </div>
           </div>
         </div>
 
         <!-- LIVE PAYOUT CONTROL (hidden unless LIVE_PAYOUT_REQUIRE_TYPED_GATE=true) -->
-        <div id="livePayoutPanel" class="card bg-dark border-danger p-3 mb-3 d-none">
+        <div id="livePayoutPanel" class="rfd-panel rfd-panel-accent p-3 mb-3 d-none">
           <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-            <span class="fw-semibold text-danger small">LIVE PAYOUT CONTROL — REAL MONEY (ADMIN ONLY)</span>
+            <span class="fw-semibold text-danger small">Live Payout Control</span>
             <span id="liveModeBadge" class="badge bg-secondary py-2 px-3">DISABLED</span>
           </div>
           <div id="liveEnvInfo" class="small text-secondary mb-2">Loading…</div>
           <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
             <input type="text" id="liveModeNote" class="form-control form-control-sm form-control-dark" style="max-width:280px;" placeholder="Audit note (optional)">
-            <button id="btnLiveEnable" type="button" class="btn btn-sm btn-outline-danger">Enable LIVE</button>
+            <button id="btnLiveEnable" type="button" class="btn btn-sm btn-outline-danger">Enable Live</button>
             <button id="btnLiveDisable" type="button" class="btn btn-sm btn-outline-light">Disable</button>
-            <button id="btnLiveRefreshStatus" type="button" class="btn btn-sm btn-outline-info">Refresh</button>
+            <button id="btnLiveRefreshStatus" type="button" class="btn btn-sm btn-outline-light">Refresh</button>
           </div>
           <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
-            <input type="number" min="1" step="1" id="liveMaxAmountInput" class="form-control form-control-sm form-control-dark" style="max-width:220px;" placeholder="Max test amount (VND) - you choose">
-            <button id="btnLiveSetMax" type="button" class="btn btn-sm btn-outline-warning">Set max test amount</button>
+            <input type="number" min="1" step="1" id="liveMaxAmountInput" class="form-control form-control-sm form-control-dark" style="max-width:220px;" placeholder="Max test amount (VND)">
+            <button id="btnLiveSetMax" type="button" class="btn btn-sm btn-outline-warning">Set max amount</button>
             <input type="number" min="1" step="1" id="liveRefundIdInput" class="form-control form-control-sm form-control-dark" style="max-width:180px;" placeholder="Refund request ID">
             <button id="btnLiveLoadConfirmation" type="button" class="btn btn-sm btn-warning">Review live payout</button>
           </div>
@@ -48,169 +60,302 @@
             </div>
             <div class="form-check mb-2">
               <input type="checkbox" id="liveAckRealMoney" class="form-check-input">
-              <label for="liveAckRealMoney" class="form-check-label small text-danger">I understand this transfers REAL money and cannot be undone by BOX Cinema.</label>
+              <label for="liveAckRealMoney" class="form-check-label small text-danger">I understand this transfers real funds and cannot be undone by BOX Cinema.</label>
             </div>
-            <button id="btnLiveExecute" type="button" class="btn btn-danger fw-semibold" disabled>Execute REAL payout (one payout)</button>
+            <button id="btnLiveExecute" type="button" class="btn btn-danger fw-semibold" disabled>Execute payout (single)</button>
           </div>
           <div id="liveResult" class="small text-info mt-2"></div>
         </div>
 
-        <!-- System-wide Limits & Reservations Summary Banner -->
-        <div id="opsLimitSummaryBanner" class="card bg-dark border-info p-3 mb-3">
-          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">
-            <span class="fw-semibold text-info small">HẠN MỨC PHÊ DUYỆT &amp; ĐẶT CHỖ TÀI CHÍNH TOÀN HỆ THỐNG (ASIA/HO_CHI_MINH)</span>
-            <button id="btnOpsReloadLimits" type="button" class="btn btn-sm btn-outline-info">Làm mới hạn mức</button>
-          </div>
-          <div id="opsLimitSummaryContent" class="small text-secondary">Đang tải thông tin hạn mức và đặt chỗ tài chính...</div>
+        <!-- Hidden Safeguard Hooks for Status Updates -->
+        <div id="opsLimitSummaryBanner" class="d-none">
+          <span>System Financial Safeguards</span>
+          <button id="btnOpsReloadLimits" type="button">Refresh Status</button>
+          <div id="opsLimitSummaryContent"></div>
         </div>
 
         <!-- Navigation Tabs -->
-        <ul class="nav nav-pills gap-2 mb-3" id="adminRefundTabs">
+        <ul class="nav rfd-tabs mb-3" id="adminRefundTabs">
           <li class="nav-item">
-            <button type="button" id="btnTabPayoutQueue" class="btn btn-sm btn-danger admin-refund-tab active" data-target-pane="admin-tab-payout-queue">
-              Chờ Admin duyệt chi
+            <button type="button" id="btnTabAdminOverview" class="admin-refund-tab" data-target-pane="admin-tab-overview">
+              Overview &amp; Reports
             </button>
           </li>
           <li class="nav-item">
-            <button type="button" id="btnTabAllRefunds" class="btn btn-sm btn-outline-light admin-refund-tab" data-target-pane="admin-tab-all-refunds">
-              Tất cả yêu cầu &amp; Thẩm định
+            <button type="button" id="btnTabReplacementQueue" class="admin-refund-tab" data-target-pane="admin-tab-replacement-queue">
+              Replacement Queue
             </button>
           </li>
           <li class="nav-item">
-            <button type="button" id="btnTabPayoutHistory" class="btn btn-sm btn-outline-warning admin-refund-tab" data-target-pane="admin-tab-payout-history">
-              Lịch sử chuyển tiền &amp; PayOS
+            <button type="button" id="btnTabPayoutQueue" class="admin-refund-tab active" data-target-pane="admin-tab-payout-queue">
+              Payout Queue
             </button>
           </li>
           <li class="nav-item">
-            <button type="button" id="btnTabAppeals" class="btn btn-sm btn-outline-info admin-refund-tab" data-target-pane="admin-tab-appeals">
-              Kháng nghị Hoàn tiền (Appeals)
+            <button type="button" id="btnTabAllRefunds" class="admin-refund-tab" data-target-pane="admin-tab-all-refunds">
+              All Requests
             </button>
           </li>
           <li class="nav-item">
-            <button type="button" id="btnTabLimits" class="btn btn-sm btn-outline-light admin-refund-tab" data-target-pane="admin-tab-limits">
-              Cấu hình Hạn mức &amp; Quotas
+            <button type="button" id="btnTabPayoutHistory" class="admin-refund-tab" data-target-pane="admin-tab-payout-history">
+              Payout History
+            </button>
+          </li>
+          <li class="nav-item">
+            <button type="button" id="btnTabAppeals" class="admin-refund-tab" data-target-pane="admin-tab-appeals">
+              Appeals
+            </button>
+          </li>
+          <li class="nav-item d-none">
+            <button type="button" id="btnTabLimits" class="admin-refund-tab" data-target-pane="admin-tab-limits">
+              Limits &amp; Quotas Config
+            </button>
+          </li>
+          <li class="nav-item">
+            <button type="button" id="btnTabGlobalLedger" class="admin-refund-tab" data-target-pane="admin-tab-global-ledger">
+              Ledger &amp; Policy
             </button>
           </li>
         </ul>
 
-        <!-- Shared Multi-Criteria Filter Bar -->
-        <div class="card bg-dark border-secondary p-3 mb-3">
-          <div class="row g-2">
+        <!-- Filter Bar -->
+        <div class="rfd-toolbar mb-3">
+          <div class="row g-2 align-items-center">
             <div class="col-md-2">
-              <select id="opsCinemaFilter" class="form-select form-select-dark"></select>
+              <select id="opsCinemaFilter" class="form-select form-select-sm form-select-dark"></select>
+            </div>
+            <div class="col-md-4">
+              <input type="text" id="opsRefundSearch" class="form-control form-control-sm form-control-dark" placeholder="Search request code, booking, email, customer...">
             </div>
             <div class="col-md-3">
-              <input type="text" id="opsRefundSearch" class="form-control form-control-dark" placeholder="Mã yêu cầu, mã đơn, email, tên khách...">
-            </div>
-            <div class="col-md-2">
-              <select id="opsReasonFilter" class="form-select form-select-dark">
-                <option value="">Tất cả loại sự cố</option>
-                <option value="CINEMA_INCIDENT">CINEMA_INCIDENT</option>
-                <option value="PRODUCT_INCIDENT">PRODUCT_INCIDENT</option>
-                <option value="STAFF_ERROR">STAFF_ERROR</option>
-                <option value="UNDELIVERED_FOOD">UNDELIVERED_FOOD</option>
-                <option value="PAID_SEAT_CONFLICT">PAID_SEAT_CONFLICT</option>
-                <option value="OTHER">OTHER</option>
+              <select id="opsRefundStatusFilter" class="form-select form-select-sm form-select-dark">
+                <option value="">All Request Statuses</option>
+                <option value="REQUESTED">Requested</option>
+                <option value="UNDER_REVIEW">Under Review</option>
+                <option value="APPROVED">Approved</option>
+                <option value="PAYOUT_PENDING">Pending Payout</option>
+                <option value="PROCESSING">Processing</option>
+                <option value="SUCCESS">Succeeded</option>
+                <option value="FAILED">Failed</option>
+                <option value="UNKNOWN">Unknown — Reconcile</option>
+                <option value="PAYOUT_BLOCKED">Blocked by Policy</option>
+                <option value="PENDING_REVIEW">Pending Review</option>
+                <option value="UNDER_VERIFICATION">Under Verification</option>
+                <option value="MORE_INFO_REQUIRED">Waiting Customer Info</option>
+                <option value="VERIFIED">Verified</option>
+                <option value="AWAITING_PAYOUT_APPROVAL">Awaiting Payout Approval</option>
+                <option value="PAYOUT_APPROVED">Payout Approved</option>
+                <option value="PAYOUT_PROCESSING">Payout Processing</option>
+                <option value="PAYOUT_SUCCEEDED">Payout Succeeded</option>
+                <option value="COMPLETED">Completed</option>
+                <option value="PAYOUT_FAILED">Payout Failed</option>
+                <option value="PAYOUT_REJECTED">Payout Rejected</option>
+                <option value="INELIGIBLE">Ineligible</option>
+                <option value="REJECTED">Rejected</option>
+                <option value="CANCELLED">Cancelled</option>
               </select>
             </div>
-            <div class="col-md-2">
-              <input type="text" id="opsVerifierFilter" class="form-control form-control-dark" placeholder="Người xác minh (tên/email)">
-            </div>
-            <div class="col-md-1">
-              <input type="number" id="opsMinAmount" class="form-control form-control-dark" placeholder="Từ (đ)" min="0">
-            </div>
-            <div class="col-md-2">
-              <input type="number" id="opsMaxAmount" class="form-control form-control-dark" placeholder="Đến (đ)" min="0">
+            <div class="col-md-3 d-flex gap-2 justify-content-end">
+              <button id="btnToggleAdvFilters" type="button" class="btn btn-sm btn-outline-light">More Filters</button>
+              <button id="btnOpsClearFilters" type="button" class="btn btn-sm btn-outline-secondary">Clear</button>
+              <button id="btnOpsReloadQueue" type="button" class="btn btn-sm btn-danger px-3">Apply</button>
+              <button id="btnOpsReloadRefunds" type="button" class="btn btn-sm btn-outline-light d-none">Filter</button>
             </div>
           </div>
-          <div class="row g-2 mt-1 align-items-center">
-            <div class="col-md-2">
-              <input type="date" id="opsFromDate" class="form-control form-control-dark" title="Từ ngày">
+          <div id="adminAdvancedFilters" class="rfd-filter-drawer d-none">
+            <div class="row g-2">
+              <div class="col-md-3">
+                <select id="opsReasonFilter" class="form-select form-select-sm form-select-dark">
+                  <option value="">All Incident Types</option>
+                  <option value="CINEMA_INCIDENT">Cinema Incident</option>
+                  <option value="PRODUCT_INCIDENT">Product Incident</option>
+                  <option value="STAFF_ERROR">Staff Error</option>
+                  <option value="UNDELIVERED_FOOD">Undelivered Food</option>
+                  <option value="PAID_SEAT_CONFLICT">Paid Seat Conflict</option>
+                  <option value="OTHER">Other</option>
+                </select>
+              </div>
+              <div class="col-md-2">
+                <select id="opsItemCategoryFilter" class="form-select form-select-sm form-select-dark">
+                  <option value="">All Categories</option>
+                  <option value="TICKET">Movie Ticket</option>
+                  <option value="FOOD">Food &amp; Beverage</option>
+                  <option value="COMBO">Combo / Concession</option>
+                </select>
+              </div>
+              <div class="col-md-2">
+                <select id="opsHasIncidentFilter" class="form-select form-select-sm form-select-dark">
+                  <option value="">Incident: All</option>
+                  <option value="true">With Incident</option>
+                  <option value="false">No Incident</option>
+                </select>
+              </div>
+              <div class="col-md-3">
+                <select id="opsPayoutStatusFilter" class="form-select form-select-sm form-select-dark">
+                  <option value="">All Payout Statuses</option>
+                  <option value="PAYOUT_PENDING">Pending Payout</option>
+                  <option value="AWAITING_APPROVAL">Awaiting Approval</option>
+                  <option value="PENDING">Pending</option>
+                  <option value="PROCESSING">Processing</option>
+                  <option value="SUCCESS">Succeeded</option>
+                  <option value="SUCCEEDED">Succeeded</option>
+                  <option value="FAILED">Failed</option>
+                  <option value="UNKNOWN">Unknown</option>
+                  <option value="PAYOUT_BLOCKED">Blocked</option>
+                  <option value="REJECTED">Rejected</option>
+                  <option value="CANCELLED">Cancelled</option>
+                  <option value="NOT_REQUIRED">Not Required</option>
+                </select>
+              </div>
+              <div class="col-md-2">
+                <input type="text" id="opsVerifierFilter" class="form-control form-control-sm form-control-dark" placeholder="Operator">
+              </div>
+              <div class="col-md-3">
+                <select id="opsRefundMethodFilter" class="form-select form-select-sm form-select-dark">
+                  <option value="">All Methods</option>
+                  <option value="BANK_PAYOUT">Bank Payout</option>
+                  <option value="VOUCHER_RESTORATION">Voucher Restoration</option>
+                  <option value="ORIGINAL_PAYMENT">Original Payment</option>
+                </select>
+              </div>
+              <div class="col-md-3">
+                <select id="opsRefundAppealFilter" class="form-select form-select-sm form-select-dark">
+                  <option value="">All Appeal States</option>
+                  <option value="APPEAL_SUBMITTED">Appeal Submitted</option>
+                  <option value="APPEAL_UNDER_REVIEW">Appeal Under Review</option>
+                  <option value="APPEAL_ACCEPTED">Appeal Accepted</option>
+                  <option value="APPEAL_REJECTED">Appeal Rejected</option>
+                </select>
+              </div>
+              <div class="col-md-3">
+                <select id="opsSortSelect" class="form-select form-select-sm form-select-dark">
+                  <option value="createdAt:DESC">Sort: Newest First</option>
+                  <option value="createdAt:ASC">Sort: Oldest First</option>
+                  <option value="requestedCashTotal:DESC">Sort: Highest Requested</option>
+                  <option value="approvedCashTotal:DESC">Sort: Highest Approved</option>
+                </select>
+              </div>
+              <div class="col-md-3 d-grid">
+                <button id="btnOpsExportCsv" type="button" class="btn btn-sm btn-outline-info">Export CSV</button>
+              </div>
+              <div class="col-md-3">
+                <input type="number" id="opsMinAmount" class="form-control form-control-sm form-control-dark" placeholder="Min amount (VND)" min="0">
+              </div>
+              <div class="col-md-3">
+                <input type="number" id="opsMaxAmount" class="form-control form-control-sm form-control-dark" placeholder="Max amount (VND)" min="0">
+              </div>
+              <div class="col-md-3">
+                <input type="date" id="opsFromDate" class="form-control form-control-sm form-control-dark" title="From Date">
+              </div>
+              <div class="col-md-3">
+                <input type="date" id="opsToDate" class="form-control form-control-sm form-control-dark" title="To Date">
+              </div>
             </div>
-            <div class="col-md-2">
-              <input type="date" id="opsToDate" class="form-control form-control-dark" title="Đến ngày">
+          </div>
+        </div>
+
+        <!-- TAB 0: ADMIN OVERVIEW & PER-CINEMA REPORTS (9 KPIs) -->
+        <div id="admin-tab-overview" class="admin-refund-pane d-none">
+          <div id="adminOverviewKpiGrid" class="rfd-kpi-grid mb-3">
+            <div class="rfd-kpi"><div class="rfd-kpi-label">Total Requests</div><div id="admKpiTotalRequests" class="rfd-kpi-value text-white">0</div></div>
+            <div class="rfd-kpi"><div class="rfd-kpi-label">Total Requested</div><div id="admKpiTotalRequested" class="rfd-kpi-value text-info">0 VND</div></div>
+            <div class="rfd-kpi"><div class="rfd-kpi-label">Total Approved</div><div id="admKpiTotalApproved" class="rfd-kpi-value text-warning">0 VND</div></div>
+            <div class="rfd-kpi"><div class="rfd-kpi-label">Pending Payout</div><div id="admKpiPendingPayout" class="rfd-kpi-value text-danger">0 VND</div></div>
+            <div class="rfd-kpi"><div class="rfd-kpi-label">Processing</div><div id="admKpiProcessingPayout" class="rfd-kpi-value text-primary">0</div></div>
+            <div class="rfd-kpi"><div class="rfd-kpi-label">Completed</div><div id="admKpiCompletedRefund" class="rfd-kpi-value text-success">0</div></div>
+            <div class="rfd-kpi"><div class="rfd-kpi-label">Failed / Reconcile</div><div id="admKpiFailedUnknown" class="rfd-kpi-value text-danger">0</div></div>
+            <div class="rfd-kpi"><div class="rfd-kpi-label">New Appeals</div><div id="admKpiNewAppeals" class="rfd-kpi-value text-warning">0</div></div>
+            <div class="rfd-kpi"><div class="rfd-kpi-label">Cinemas Without Manager</div><div id="admKpiManagerlessCinemas" class="rfd-kpi-value text-warning">0</div></div>
+          </div>
+          <details id="adminCinemaAuthorityBanner" class="rfd-authority-details mb-3">
+            <summary>Cinema Manager Assignment &amp; Authority Overview</summary>
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-2 mb-2">
+              <span class="small text-secondary">Coverage across active cinemas</span>
+              <button id="btnAdminReloadAuthority" type="button" class="btn btn-sm btn-outline-light">Refresh Cinema Status</button>
             </div>
-            <div class="col-md-3">
-              <select id="opsRefundStatusFilter" class="form-select form-select-dark">
-                <option value="">Tất cả trạng thái yêu cầu</option>
-                <option value="REQUESTED">REQUESTED (Mới yêu cầu)</option>
-                <option value="UNDER_REVIEW">UNDER_REVIEW (Đang thẩm định)</option>
-                <option value="APPROVED">APPROVED (Đã duyệt nghiệp vụ)</option>
-                <option value="PAYOUT_PENDING">PAYOUT_PENDING (Chờ duyệt chi)</option>
-                <option value="PROCESSING">PROCESSING (Đang xử lý chi)</option>
-                <option value="SUCCESS">SUCCESS (Hoàn tiền thành công)</option>
-                <option value="FAILED">FAILED (Chi thất bại)</option>
-                <option value="UNKNOWN">UNKNOWN (Chưa rõ kết quả - Cần đối soát)</option>
-                <option value="PAYOUT_BLOCKED">PAYOUT_BLOCKED (Chặn chi do phí/chính sách)</option>
-                <option value="PENDING_REVIEW">PENDING_REVIEW (Mới tiếp nhận)</option>
-                <option value="UNDER_VERIFICATION">UNDER_VERIFICATION (Đang xác minh)</option>
-                <option value="MORE_INFO_REQUIRED">MORE_INFO_REQUIRED (Chờ bổ sung)</option>
-                <option value="VERIFIED">VERIFIED (Đã xác minh)</option>
-                <option value="AWAITING_PAYOUT_APPROVAL">AWAITING_PAYOUT_APPROVAL (Chờ duyệt chi)</option>
-                <option value="PAYOUT_APPROVED">PAYOUT_APPROVED (Đã duyệt chuyển tiền)</option>
-                <option value="PAYOUT_PROCESSING">PAYOUT_PROCESSING (Đang xử lý)</option>
-                <option value="PAYOUT_SUCCEEDED">PAYOUT_SUCCEEDED (Chi thành công)</option>
-                <option value="COMPLETED">COMPLETED (Hoàn tất)</option>
-                <option value="PAYOUT_FAILED">PAYOUT_FAILED (Chuyển tiền thất bại)</option>
-                <option value="PAYOUT_REJECTED">PAYOUT_REJECTED (Từ chối chi)</option>
-                <option value="INELIGIBLE">INELIGIBLE (Không đủ điều kiện)</option>
-                <option value="REJECTED">REJECTED (Đã từ chối)</option>
-                <option value="CANCELLED">CANCELLED (Đã hủy)</option>
-              </select>
+            <div id="adminCinemaAuthorityContent" class="small text-secondary">Loading cinema manager assignments...</div>
+          </details>
+          <div class="rfd-panel p-3 mb-3">
+            <h5 class="text-white mb-2">Cinema Summary</h5>
+            <div class="table-responsive">
+              <table class="table table-dark rfd-table table-sm table-hover align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th>Cinema</th>
+                    <th>Active Manager</th>
+                    <th>Admin Mode</th>
+                    <th>Operating Entity</th>
+                    <th>Total Requests</th>
+                    <th>Pending</th>
+                    <th>Approved</th>
+                    <th>Completed</th>
+                  </tr>
+                </thead>
+                <tbody id="admCinemaReportBody"></tbody>
+              </table>
             </div>
-            <div class="col-md-3">
-              <select id="opsPayoutStatusFilter" class="form-select form-select-dark">
-                <option value="">Tất cả trạng thái Payout</option>
-                <option value="PAYOUT_PENDING">PAYOUT_PENDING</option>
-                <option value="AWAITING_APPROVAL">AWAITING_APPROVAL</option>
-                <option value="PENDING">PENDING</option>
-                <option value="PROCESSING">PROCESSING</option>
-                <option value="SUCCESS">SUCCESS</option>
-                <option value="SUCCEEDED">SUCCEEDED</option>
-                <option value="FAILED">FAILED</option>
-                <option value="UNKNOWN">UNKNOWN</option>
-                <option value="PAYOUT_BLOCKED">PAYOUT_BLOCKED</option>
-                <option value="REJECTED">REJECTED</option>
-                <option value="CANCELLED">CANCELLED</option>
-                <option value="NOT_REQUIRED">NOT_REQUIRED</option>
-              </select>
+          </div>
+        </div>
+
+        <!-- TAB 0B: ADMIN REPLACEMENT-OPERATION QUEUE (MANAGERLESS CINEMAS ONLY) -->
+        <div id="admin-tab-replacement-queue" class="admin-refund-pane d-none">
+          <div class="rfd-panel rfd-panel-accent p-3 mb-3">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+              <div>
+                <h5 class="mb-0 text-white">Replacement Queue</h5>
+                <div class="small text-secondary">Cinemas without an active Manager. Confirm operations takeover before acting on behalf of a cinema.</div>
+              </div>
+              <button id="btnReloadReplacementQueue" type="button" class="btn btn-sm btn-outline-warning">Refresh</button>
             </div>
-            <div class="col-md-2 d-flex gap-2">
-              <button id="btnOpsReloadQueue" type="button" class="btn btn-danger w-100">Áp dụng lọc</button>
-              <button id="btnOpsReloadRefunds" type="button" class="btn btn-outline-light d-none">Filter</button>
+            <div class="table-responsive">
+              <table class="table table-dark rfd-table table-hover align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th>Refund Ref</th>
+                    <th>Customer</th>
+                    <th>Cinema</th>
+                    <th>Assigned Manager</th>
+                    <th>Amount</th>
+                    <th>Refund Status</th>
+                    <th>Payout Status</th>
+                    <th>Operator</th>
+                    <th class="text-end">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="opsReplacementQueueBody"></tbody>
+              </table>
             </div>
           </div>
         </div>
 
         <!-- TAB 1: ADMIN PAYOUT APPROVAL QUEUE (SINGLE & BATCH) -->
         <div id="admin-tab-payout-queue" class="admin-refund-pane">
-          <div id="batchActionBar" class="card bg-dark border-danger p-3 mb-3 d-flex flex-row justify-content-between align-items-center flex-wrap gap-2">
-            <div>
-              <span class="badge bg-danger me-2">HÀNG ĐỢI DUYỆT CHI</span>
-              <span class="text-white fw-semibold">Đã chọn: <strong id="batchSelectedCount">0</strong> yêu cầu</span>
-              <span class="text-secondary mx-2">|</span>
-              <span class="text-warning fw-semibold">Tổng tiền dự kiến chuyển: <strong id="batchSelectedTotal">0 VND</strong></span>
+          <div id="batchActionBar" class="rfd-panel rfd-panel-accent p-3 mb-3 d-flex flex-row justify-content-between align-items-center flex-wrap gap-2">
+            <div class="d-flex align-items-center flex-wrap gap-2">
+              <span class="text-white fw-semibold">Selected: <strong id="batchSelectedCount">0</strong></span>
+              <span class="text-secondary">·</span>
+              <span class="text-warning fw-semibold">Estimated Total: <strong id="batchSelectedTotal">0 VND</strong></span>
             </div>
             <div class="d-flex gap-2 flex-wrap">
-              <button id="btnBatchSelectAllEligible" type="button" class="btn btn-sm btn-outline-info">Chọn tất cả đủ điều kiện</button>
-              <button id="btnBatchClearSelection" type="button" class="btn btn-sm btn-outline-secondary">Bỏ chọn</button>
-              <button id="btnOpenBatchConfirm" type="button" class="btn btn-sm btn-success fw-semibold" disabled>Duyệt &amp; chuyển tiền hàng loạt</button>
+              <button id="btnBatchSelectAllEligible" type="button" class="btn btn-sm btn-outline-light">Select All Eligible</button>
+              <button id="btnBatchClearSelection" type="button" class="btn btn-sm btn-outline-secondary">Clear</button>
+              <button id="btnOpenBatchConfirm" type="button" class="btn btn-sm btn-success fw-semibold" disabled>Approve &amp; Execute Batch</button>
             </div>
           </div>
 
-          <div class="card bg-dark border-secondary p-3 mb-3">
+          <div class="rfd-panel p-3 mb-3">
             <div class="table-responsive">
-              <table class="table table-dark table-hover align-middle mb-0">
+              <table class="table table-dark rfd-table table-hover align-middle mb-0">
                 <thead>
                   <tr>
-                    <th style="width:36px;"><input type="checkbox" id="payoutQueueSelectAll" class="form-check-input" title="Chọn tất cả đủ điều kiện trên trang"></th>
-                    <th>Mã yêu cầu</th>
-                    <th>Đơn hàng / Rạp</th>
-                    <th>Khách hàng</th>
-                    <th>Sự cố &amp; Người xác minh</th>
-                    <th>Ngân hàng &amp; Số tiền</th>
-                    <th>Điều kiện chi</th>
-                    <th>Thao tác</th>
+                    <th style="width:36px;"><input type="checkbox" id="payoutQueueSelectAll" class="form-check-input" title="Select all eligible requests on this page"></th>
+                    <th>Request Code</th>
+                    <th>Booking / Cinema</th>
+                    <th>Customer</th>
+                    <th>Incident &amp; Verifier</th>
+                    <th>Bank Account &amp; Amount</th>
+                    <th>Eligibility</th>
+                    <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody id="opsPayoutQueueBody"></tbody>
@@ -226,23 +371,23 @@
           </div>
 
           <!-- Batch Execution Result Panel -->
-          <div id="batchPayoutResultPanel" class="card bg-dark border-info p-3 mb-3 d-none">
+          <div id="batchPayoutResultPanel" class="rfd-panel p-3 mb-3 d-none">
             <div class="d-flex justify-content-between align-items-center mb-2">
-              <h5 class="mb-0 text-info">Kết quả xử lý chuyển tiền hàng loạt</h5>
-              <button id="btnCloseBatchResult" type="button" class="btn btn-sm btn-outline-secondary">Đóng</button>
+              <h5 class="mb-0 text-white">Batch Payout Results</h5>
+              <button id="btnCloseBatchResult" type="button" class="btn btn-sm btn-outline-secondary">Close</button>
             </div>
             <div id="batchResultSummary" class="mb-3"></div>
             <div class="table-responsive">
-              <table class="table table-dark table-sm table-bordered align-middle mb-0">
+              <table class="table table-dark rfd-table table-sm align-middle mb-0">
                 <thead>
                   <tr>
-                    <th>Mã yêu cầu</th>
-                    <th>Đơn hàng</th>
-                    <th>Người nhận / Tài khoản</th>
-                    <th>Số tiền</th>
-                    <th>Kết quả</th>
-                    <th>Reference ID / PayOS ID</th>
-                    <th>Chi tiết</th>
+                    <th>Request Code</th>
+                    <th>Booking</th>
+                    <th>Recipient / Account</th>
+                    <th>Amount</th>
+                    <th>Result</th>
+                    <th>Reference / PayOS ID</th>
+                    <th>Details</th>
                   </tr>
                 </thead>
                 <tbody id="batchResultTableBody"></tbody>
@@ -251,20 +396,25 @@
           </div>
         </div>
 
-        <!-- TAB 2: ALL REFUND REQUESTS & BUSINESS SCREENING -->
+        <!-- TAB 2: ALL REFUND REQUESTS & MONITORING -->
         <div id="admin-tab-all-refunds" class="admin-refund-pane d-none">
-          <div class="card bg-dark border-secondary p-3 mb-3">
+          <div class="rfd-panel p-3 mb-3">
             <div class="table-responsive">
-              <table class="table table-dark table-hover align-middle mb-0">
+              <table id="opsRefundListTable" class="table table-dark rfd-table table-hover align-middle mb-0">
                 <thead>
                   <tr>
-                    <th>Code</th>
-                    <th>Order / Branch</th>
-                    <th>Email / Customer</th>
-                    <th>Amount / Bank</th>
-                    <th>Status</th>
-                    <th>Payout / Voucher</th>
-                    <th>Action</th>
+                    <th>Refund ID</th>
+                    <th>Customer</th>
+                    <th>Booking Code</th>
+                    <th>Cinema</th>
+                    <th>Reason</th>
+                    <th>Requested Cash</th>
+                    <th>Approved Cash</th>
+                    <th>Refund Status</th>
+                    <th>Payout Status</th>
+                    <th>Created At</th>
+                    <th>Operator</th>
+                    <th class="text-end">Actions</th>
                   </tr>
                 </thead>
                 <tbody id="opsRefundTableBody"></tbody>
@@ -282,52 +432,52 @@
 
         <!-- TAB 3: PAYOS PAYOUT TRANSACTION HISTORY & ACCOUNT BALANCE -->
         <div id="admin-tab-payout-history" class="admin-refund-pane d-none">
-          <div id="payoutBalanceCard" class="card bg-dark border-info p-3 mb-3">
+          <div id="payoutBalanceCard" class="rfd-panel p-3 mb-3">
             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
               <div>
-                <h6 class="text-info mb-1">Tài khoản Chi hộ PayOS Payout</h6>
-                <div id="payoutBalanceInfo" class="small text-secondary">Nhấn "Kiểm tra số dư" để xem trạng thái cấu hình và số dư kênh Chi PayOS.</div>
+                <h6 class="text-white mb-1">PayOS Payout Channel</h6>
+                <div id="payoutBalanceInfo" class="small text-secondary">Click "Check PayOS Balance" to view current balance.</div>
               </div>
-              <button id="btnCheckPayoutBalance" type="button" class="btn btn-sm btn-outline-info">Kiểm tra số dư PayOS</button>
+              <button id="btnCheckPayoutBalance" type="button" class="btn btn-sm btn-outline-light">Check PayOS Balance</button>
             </div>
           </div>
 
-          <div class="card bg-dark border-secondary p-3 mb-3">
+          <div class="rfd-panel p-3 mb-3">
             <div class="row g-2 mb-3">
               <div class="col-md-3">
-                <select id="payoutTxStatusFilter" class="form-select form-select-dark">
-                  <option value="">Tất cả trạng thái giao dịch</option>
-                  <option value="PENDING">PENDING (Đã gửi lệnh)</option>
-                  <option value="PROCESSING">PROCESSING (Đang xử lý / Chưa xác định)</option>
-                  <option value="UNKNOWN">UNKNOWN (Chưa xác định - Cần đối soát)</option>
-                  <option value="PAYOUT_BLOCKED">PAYOUT_BLOCKED (Chặn chi do phí)</option>
-                  <option value="SUCCESS">SUCCESS (Thành công)</option>
-                  <option value="SUCCEEDED">SUCCEEDED (Thành công)</option>
-                  <option value="FAILED">FAILED (Thất bại)</option>
+                <select id="payoutTxStatusFilter" class="form-select form-select-sm form-select-dark">
+                  <option value="">All Transaction Statuses</option>
+                  <option value="PENDING">Submitted</option>
+                  <option value="PROCESSING">Processing / Unknown</option>
+                  <option value="UNKNOWN">Unknown — Reconcile</option>
+                  <option value="PAYOUT_BLOCKED">Blocked</option>
+                  <option value="SUCCESS">Succeeded</option>
+                  <option value="SUCCEEDED">Succeeded (Final)</option>
+                  <option value="FAILED">Failed</option>
                 </select>
               </div>
               <div class="col-md-3">
-                <input type="text" id="payoutTxBatchFilter" class="form-control form-control-dark" placeholder="Mã Batch (BATCH-...)">
+                <input type="text" id="payoutTxBatchFilter" class="form-control form-control-sm form-control-dark" placeholder="Batch Code (BATCH-...)">
               </div>
               <div class="col-md-4">
-                <input type="text" id="payoutTxSearch" class="form-control form-control-dark" placeholder="Reference ID, PayOS ID, Mã yêu cầu, Mã đơn...">
+                <input type="text" id="payoutTxSearch" class="form-control form-control-sm form-control-dark" placeholder="Reference ID, PayOS ID, Request Code, Booking...">
               </div>
               <div class="col-md-2">
-                <button id="btnReloadPayoutTx" type="button" class="btn btn-warning w-100">Lọc giao dịch</button>
+                <button id="btnReloadPayoutTx" type="button" class="btn btn-sm btn-warning w-100">Filter</button>
               </div>
             </div>
 
             <div class="table-responsive">
-              <table class="table table-dark table-hover align-middle mb-0">
+              <table class="table table-dark rfd-table table-hover align-middle mb-0">
                 <thead>
                   <tr>
-                    <th>Reference ID / Batch</th>
-                    <th>Yêu cầu / Đơn hàng</th>
-                    <th>Ngân hàng / Người nhận</th>
-                    <th>Số tiền</th>
-                    <th>Giai đoạn / Trạng thái</th>
-                    <th>PayOS ID &amp; Thời gian</th>
-                    <th>Thao tác</th>
+                    <th>Reference / Batch</th>
+                    <th>Request / Booking</th>
+                    <th>Bank / Recipient</th>
+                    <th>Amount</th>
+                    <th>Status</th>
+                    <th>PayOS ID &amp; Time</th>
+                    <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody id="opsPayoutTxBody"></tbody>
@@ -342,80 +492,80 @@
             </div>
           </div>
 
-          <div id="opsPayoutTxDetailPanel" class="card bg-dark border-secondary p-3 mb-3 d-none"></div>
+          <div id="opsPayoutTxDetailPanel" class="rfd-panel p-3 mb-3 d-none"></div>
         </div>
 
         <!-- TAB 4: CUSTOMER REFUND APPEALS (SYSTEM-WIDE) -->
         <div id="admin-tab-appeals" class="admin-refund-pane d-none">
-          <div class="card bg-dark border-secondary p-3 mb-3">
+          <div class="rfd-panel p-3 mb-3">
             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
               <div>
-                <h5 class="mb-0 text-white">Quản lý Kháng nghị Hoàn tiền Toàn hệ thống (Customer Refund Appeals)</h5>
-                <div class="small text-secondary">Chấp nhận kháng nghị (APPEAL_ACCEPTED) sẽ đưa yêu cầu hoàn tiền gốc quay lại trạng thái UNDER_REVIEW (không tự động duyệt chi).</div>
+                <h5 class="mb-0 text-white">Customer Appeals</h5>
+                <div class="small text-secondary">Accepting an appeal reopens the refund request under review.</div>
               </div>
-              <div class="d-flex gap-2">
-                <select id="opsAppealStatusFilter" class="form-select form-select-sm form-select-dark">
-                  <option value="">Tất cả trạng thái kháng nghị</option>
-                  <option value="APPEAL_SUBMITTED">APPEAL_SUBMITTED (Mới gửi)</option>
-                  <option value="APPEAL_UNDER_REVIEW">APPEAL_UNDER_REVIEW (Đang thẩm định)</option>
-                  <option value="APPEAL_ACCEPTED">APPEAL_ACCEPTED (Đã chấp nhận -> UNDER_REVIEW)</option>
-                  <option value="APPEAL_REJECTED">APPEAL_REJECTED (Đã bác kháng nghị)</option>
+              <div class="d-flex gap-2 flex-wrap">
+                <input type="text" id="opsAppealSearchInput" class="form-control form-control-sm form-control-dark" style="max-width:220px;" placeholder="Search appeal code, ref, email...">
+                <select id="opsAppealStatusFilter" class="form-select form-select-sm form-select-dark" style="max-width:200px;">
+                  <option value="">All Appeal Statuses</option>
+                  <option value="APPEAL_SUBMITTED">Submitted</option>
+                  <option value="APPEAL_UNDER_REVIEW">Under Review</option>
+                  <option value="APPEAL_ACCEPTED">Accepted</option>
+                  <option value="APPEAL_REJECTED">Rejected</option>
                 </select>
-                <button id="btnOpsReloadAppeals" type="button" class="btn btn-sm btn-info">Làm mới Kháng nghị</button>
+                <button id="btnOpsReloadAppeals" type="button" class="btn btn-sm btn-outline-light">Refresh</button>
               </div>
             </div>
             <div class="table-responsive">
-              <table class="table table-dark table-hover align-middle mb-0">
+              <table id="opsAppealListTable" class="table table-dark rfd-table table-hover align-middle mb-0">
                 <thead>
                   <tr>
-                    <th>Mã kháng nghị</th>
-                    <th>Mã yêu cầu / Rạp</th>
-                    <th>Email khách hàng</th>
-                    <th>Lý do &amp; Minh chứng</th>
-                    <th>Trạng thái Kháng nghị / Yêu cầu</th>
-                    <th>Người xử lý / Thời gian</th>
-                    <th>Thao tác</th>
+                    <th>Appeal Code</th>
+                    <th>Original Refund Ref</th>
+                    <th>Customer</th>
+                    <th>Submitted Date</th>
+                    <th>Appeal Status</th>
+                    <th class="text-end">Details</th>
                   </tr>
                 </thead>
                 <tbody id="opsAppealTableBody"></tbody>
               </table>
             </div>
           </div>
-          <div id="opsAppealDetailPanel" class="card bg-dark border-info p-3 mb-3 d-none"></div>
+          <div id="opsAppealDetailPanel" class="rfd-panel p-3 mb-3 d-none"></div>
         </div>
 
         <!-- TAB 5: REFUND LIMITS & QUOTAS CONFIGURATION -->
         <div id="admin-tab-limits" class="admin-refund-pane d-none">
           <div class="card bg-dark border-secondary p-3 mb-3">
-            <h5 class="text-white mb-2">Tra cứu Đặt chỗ Tài chính (Committed / Reserved / Released / Available)</h5>
+            <h5 class="text-white mb-2">Financial Reservation Lookup (Committed / Reserved / Released / Available)</h5>
             <div class="row g-2 mb-3">
               <div class="col-md-3">
-                <input type="number" id="limitSummaryManagerId" class="form-control form-control-sm form-control-dark" placeholder="Manager User ID (tùy chọn)">
+                <input type="number" id="limitSummaryManagerId" class="form-control form-control-sm form-control-dark" placeholder="Manager User ID (optional)">
               </div>
               <div class="col-md-3">
-                <input type="number" id="limitSummaryIncidentId" class="form-control form-control-sm form-control-dark" placeholder="Incident ID (tùy chọn)">
+                <input type="number" id="limitSummaryIncidentId" class="form-control form-control-sm form-control-dark" placeholder="Incident ID (optional)">
               </div>
               <div class="col-md-3">
-                <input type="date" id="limitSummaryDate" class="form-control form-control-sm form-control-dark" title="Ngày hạn mức (Asia/Ho_Chi_Minh)">
+                <input type="date" id="limitSummaryDate" class="form-control form-control-sm form-control-dark" title="Quota Date (Asia/Ho_Chi_Minh)">
               </div>
               <div class="col-md-3">
-                <button id="btnReloadLimitSummary" type="button" class="btn btn-sm btn-outline-info w-100">Tra cứu Quotas</button>
+                <button id="btnReloadLimitSummary" type="button" class="btn btn-sm btn-outline-info w-100">Lookup Quotas</button>
               </div>
             </div>
             <div id="adminLimitSummaryBox" class="p-3 rounded border border-secondary small text-light"></div>
           </div>
 
           <div class="card bg-dark border-secondary p-3 mb-3">
-            <h5 class="text-white mb-2">Cấu hình Hạn mức Phê duyệt (Two-Stage Approval &amp; Payout Thresholds)</h5>
+            <h5 class="text-white mb-2">Approval Threshold Configuration (Two-Stage Approval &amp; Payout Thresholds)</h5>
             <div class="table-responsive mb-3">
               <table class="table table-dark table-sm table-bordered align-middle mb-0">
                 <thead>
                   <tr>
                     <th>Config Key</th>
-                    <th>Hạn mức hiện tại (VND)</th>
-                    <th>Mô tả</th>
-                    <th>Cập nhật lần cuối</th>
-                    <th>Thao tác</th>
+                    <th>Current Limit (VND)</th>
+                    <th>Description</th>
+                    <th>Last Updated</th>
+                    <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody id="opsLimitConfigTableBody"></tbody>
@@ -423,27 +573,27 @@
             </div>
 
             <div class="p-3 rounded border border-warning">
-              <h6 class="text-warning mb-2">Cập nhật cấu hình hạn mức (Ghi nhật ký kiểm toán refund_limit_config_history)</h6>
+              <h6 class="text-warning mb-2">Update Threshold Configuration (Audit logged to refund_limit_config_history)</h6>
               <div class="row g-2 align-items-end">
                 <div class="col-md-4">
-                  <label class="form-label small text-secondary mb-1">Loại hạn mức (Config Key)</label>
+                  <label class="form-label small text-secondary mb-1">Config Key</label>
                   <select id="limitConfigKeySelect" class="form-select form-select-sm form-select-dark">
-                    <option value="MANAGER_PER_REQUEST">MANAGER_PER_REQUEST (Mặc định 500,000 VND)</option>
-                    <option value="MANAGER_DAILY">MANAGER_DAILY (Mặc định 2,000,000 VND)</option>
-                    <option value="CINEMA_DAILY">CINEMA_DAILY (Mặc định 5,000,000 VND)</option>
-                    <option value="INCIDENT_CUMULATIVE">INCIDENT_CUMULATIVE (Mặc định 10,000,000 VND)</option>
+                    <option value="MANAGER_PER_REQUEST">MANAGER_PER_REQUEST (Default 500,000 VND)</option>
+                    <option value="MANAGER_DAILY">MANAGER_DAILY (Default 2,000,000 VND)</option>
+                    <option value="CINEMA_DAILY">CINEMA_DAILY (Default 5,000,000 VND)</option>
+                    <option value="INCIDENT_CUMULATIVE">INCIDENT_CUMULATIVE (Default 10,000,000 VND)</option>
                   </select>
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label small text-secondary mb-1">Số tiền hạn mức mới (VND)</label>
-                  <input type="number" id="limitAmountVndInput" class="form-control form-control-sm form-control-dark" min="1" step="1000" placeholder="Ví dụ: 500000">
+                  <label class="form-label small text-secondary mb-1">New Limit Amount (VND)</label>
+                  <input type="number" id="limitAmountVndInput" class="form-control form-control-sm form-control-dark" min="1" step="1000" placeholder="e.g., 500000">
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label small text-secondary mb-1">Lý do thay đổi (Bắt buộc)</label>
-                  <input type="text" id="limitChangeReasonInput" class="form-control form-control-sm form-control-dark" placeholder="Nhập lý do điều chỉnh...">
+                  <label class="form-label small text-secondary mb-1">Change Reason (Required)</label>
+                  <input type="text" id="limitChangeReasonInput" class="form-control form-control-sm form-control-dark" placeholder="Enter reason for adjustment...">
                 </div>
                 <div class="col-md-2">
-                  <button id="btnSaveLimitConfig" type="button" class="btn btn-sm btn-warning w-100 fw-semibold">Lưu hạn mức</button>
+                  <button id="btnSaveLimitConfig" type="button" class="btn btn-sm btn-warning w-100 fw-semibold">Save Limit</button>
                 </div>
               </div>
               <div id="limitConfigStatusMsg" class="d-none mt-2"></div>
@@ -451,62 +601,119 @@
           </div>
         </div>
 
+        <!-- TAB 6: GLOBAL FINANCIAL LEDGER & ADMIN F&B POLICY -->
+        <div id="admin-tab-global-ledger" class="admin-refund-pane d-none">
+          <div class="rfd-panel p-3 mb-3">
+            <h5 class="text-white mb-2">Food &amp; Beverage Complaint Window</h5>
+            <div class="row g-2 align-items-end">
+              <div class="col-md-4">
+                <label for="adminFnbPolicyHoursInput" class="form-label small text-secondary mb-1">Allowed Hours After Delivery</label>
+                <input type="number" id="adminFnbPolicyHoursInput" class="form-control form-control-sm form-control-dark" min="1" max="720" value="24">
+              </div>
+              <div class="col-md-3">
+                <button id="btnAdminSaveFnbPolicy" type="button" class="btn btn-sm btn-warning fw-semibold text-dark">Save Policy</button>
+              </div>
+              <div class="col-md-5 small text-secondary">Unavailable or undelivered F&amp;B items qualify for immediate refund without waiting for showtime expiry.</div>
+            </div>
+            <div id="adminFnbPolicyStatus" class="d-none"></div>
+          </div>
+
+          <div class="rfd-panel p-3 mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+              <h5 class="text-white mb-0">Financial Ledger</h5>
+              <div class="d-flex gap-2">
+                <select id="adminLedgerEventFilter" class="form-select form-select-sm form-select-dark">
+                  <option value="">All Events</option>
+                  <option value="REFUND_RESERVATION">Refund Reservation</option>
+                  <option value="PAYOUT_SUCCEEDED">Payout Succeeded</option>
+                  <option value="PAYOUT_FAILED">Payout Failed</option>
+                  <option value="VOUCHER_RESTORATION">Voucher Restoration</option>
+                  <option value="REPLACEMENT_OR_REDELIVERY">Replacement / Redelivery</option>
+                </select>
+                <button id="btnAdminReloadLedger" type="button" class="btn btn-sm btn-outline-light">Load Ledger</button>
+              </div>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-dark rfd-table table-sm align-middle mb-0">
+                <thead><tr><th>Entry Code</th><th>Cinema</th><th>Event</th><th>Reference</th><th>Cash VND</th><th>Voucher VND</th><th>Timestamp</th></tr></thead>
+                <tbody id="adminLedgerTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
         <!-- Shared Refund Detail & Single Decision Panel -->
-        <div id="opsRefundDetailPanel" class="card bg-dark border-secondary p-3 d-none"></div>
+        <div id="opsRefundDetailPanel" class="rfd-panel p-3 d-none"></div>
 
         <!-- Confirmation Modal for Single & Batch Payout Dispatch -->
-        <div id="payoutConfirmModal" class="d-none" role="dialog" aria-modal="true" style="position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:1060;overflow-y:auto;padding:32px 16px;">
-          <div class="card bg-dark border-danger mx-auto p-4" style="max-width:860px;">
-            <h5 id="confirmModalTitle" class="text-white mb-2">Xác nhận duyệt chuyển tiền PayOS Payout</h5>
+        <div id="payoutConfirmModal" class="rfd-modal-backdrop d-none" role="dialog" aria-modal="true">
+          <div class="rfd-modal-card border-danger p-4" style="max-width:860px;">
+            <h5 id="confirmModalTitle" class="text-white mb-2">Confirm PayOS Payout</h5>
             <div id="confirmPreflightBanner" class="alert alert-info py-2 small mb-2">
-              Chế độ: <strong>LIVE_PAYOUT_ENABLED=TRUE (LIVE)</strong> • Cam kết khách hàng nhận <strong>100% số tiền hoàn được duyệt</strong> (Không khấu trừ phí người nhận).
+              Customer receives <strong>100% of approved refund amount</strong> (no transfer fee deducted).
             </div>
             <div class="alert alert-warning py-2 small mb-3">
-              Kiểm tra kỹ danh sách người nhận, ngân hàng, tài khoản đã che, mô tả chuyển khoản, đánh giá phí và tổng số tiền trước khi xác nhận. Mỗi yêu cầu sẽ tạo <strong>01 lệnh Payout độc lập</strong> kèm Idempotency Key riêng.
+              Verify the recipient list, bank account, transfer description, and total amount before confirming. Each request creates one independent payout order.
             </div>
             <div class="d-flex gap-3 mb-3 small text-light flex-wrap">
-              <span>Số yêu cầu đủ điều kiện: <strong id="confirmSelectedCount" class="text-info">0</strong></span>
-              <span>Tổng số tiền dự kiến chuyển: <strong id="confirmSelectedTotal" class="text-warning">0 VND</strong></span>
+              <span>Eligible requests: <strong id="confirmSelectedCount" class="text-info">0</strong></span>
+              <span>Estimated total payout: <strong id="confirmSelectedTotal" class="text-warning">0 VND</strong></span>
             </div>
+            <div id="confirmElevenFieldsGrid" class="p-3 mb-3 rounded border border-secondary bg-black bg-opacity-25 small text-light"></div>
+            <div id="confirmSourceBalanceNote" class="alert alert-secondary py-2 small mb-2">Checking PayOS payout wallet balance...</div>
             <div id="confirmFeeBlockedBanner" class="alert alert-danger py-2 small d-none"></div>
             <div id="confirmIneligibleWarning" class="alert alert-danger py-2 small d-none"></div>
             <div class="table-responsive mb-3" style="max-height:280px;overflow-y:auto;">
-              <table class="table table-dark table-sm align-middle mb-0">
+              <table class="table table-dark rfd-table table-sm align-middle mb-0">
                 <thead>
-                  <tr><th>Mã yêu cầu</th><th>Đơn hàng / Rạp</th><th>Người nhận</th><th>Ngân hàng / Tài khoản / Phí</th><th>Số tiền (100% Nhận)</th></tr>
+                  <tr><th>Request Code</th><th>Booking / Cinema</th><th>Recipient</th><th>Bank / Account / Fee</th><th>Amount</th></tr>
                 </thead>
                 <tbody id="confirmItemTableBody"></tbody>
               </table>
             </div>
-            <div id="confirmLimitOverrideBox" class="p-2 mb-3 rounded border border-warning small">
-              <div class="form-check mb-1">
-                <input type="checkbox" id="confirmLimitOverrideApproved" class="form-check-input">
-                <label for="confirmLimitOverrideApproved" class="form-check-label text-warning fw-semibold">
-                  Admin Limit Override: Cho phép vượt hạn mức ngày/sự cố khi tái kiểm tra lúc chi tiền (Ghi audit refund_limit_overrides)
-                </label>
-              </div>
-              <input type="text" id="confirmLimitOverrideReason" class="form-control form-control-sm form-control-dark" placeholder="Lý do Admin vượt hạn mức khi duyệt chi (bắt buộc nếu bật Override)...">
+            <div id="confirmLimitOverrideBox" class="d-none">
+              <input type="checkbox" id="confirmLimitOverrideApproved" class="form-check-input">
+              <input type="text" id="confirmLimitOverrideReason" class="form-control form-control-sm form-control-dark">
             </div>
-            <textarea id="confirmNoteInput" class="form-control form-control-dark mb-3" rows="2" placeholder="Ghi chú duyệt chi của Admin (tùy chọn)..."></textarea>
+            <textarea id="confirmNoteInput" class="form-control form-control-dark mb-3" rows="2" placeholder="Payout approval note (optional)..."></textarea>
+            <div class="form-check mb-3">
+              <input type="checkbox" id="confirmExplicitHumanCheck" class="form-check-input">
+              <label for="confirmExplicitHumanCheck" class="form-check-label small text-warning fw-semibold">I confirm I have verified the beneficiary details, transfer fee, and PayOS wallet balance, and authorize this payout.</label>
+            </div>
             <div id="confirmModalError" class="alert alert-danger py-2 small d-none"></div>
             <div class="d-flex justify-content-end gap-2">
-              <button id="btnConfirmCancel" type="button" class="btn btn-outline-secondary">Hủy bỏ</button>
-              <button id="btnConfirmExecute" type="button" class="btn btn-success fw-semibold">Xác nhận chuyển tiền</button>
+              <button id="btnConfirmCancel" type="button" class="btn btn-outline-secondary">Cancel</button>
+              <button id="btnConfirmExecute" type="button" class="btn btn-success fw-semibold">Confirm Payout</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Explicit Takeover Confirmation Modal for Managerless Cinemas -->
+        <div id="adminTakeoverModal" class="rfd-modal-backdrop d-none" role="dialog" aria-modal="true" style="padding-top:48px;">
+          <div class="rfd-modal-card border-warning p-4" style="max-width:560px;">
+            <h5 class="text-warning mb-2">Confirm Operations Takeover</h5>
+            <div id="takeoverRequestSummary" class="small text-secondary mb-3"></div>
+            <label for="takeoverReasonInput" class="form-label small text-light">Takeover reason (required):</label>
+            <textarea id="takeoverReasonInput" class="form-control form-control-dark mb-3" rows="3" placeholder="Enter reason for taking over operations..."></textarea>
+            <div id="takeoverModalError" class="alert alert-danger py-2 small d-none"></div>
+            <div class="d-flex justify-content-end gap-2">
+              <button id="btnTakeoverCancel" type="button" class="btn btn-outline-secondary">Cancel</button>
+              <button id="btnTakeoverConfirm" type="button" class="btn btn-warning fw-semibold text-dark">Confirm Takeover</button>
             </div>
           </div>
         </div>
 
         <!-- Rejection Modal for Admin Payout Rejection -->
-        <div id="payoutRejectModal" class="d-none" role="dialog" aria-modal="true" style="position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:1060;padding:48px 16px;">
-          <div class="card bg-dark border-danger mx-auto p-4" style="max-width:540px;">
-            <h5 class="text-white mb-2">Từ chối duyệt chuyển tiền</h5>
+        <div id="payoutRejectModal" class="rfd-modal-backdrop d-none" role="dialog" aria-modal="true" style="padding-top:48px;">
+          <div class="rfd-modal-card border-danger p-4" style="max-width:540px;">
+            <h5 class="text-white mb-2">Reject Payout</h5>
             <div id="rejectRequestSummary" class="small text-secondary mb-3"></div>
-            <label for="rejectReasonInput" class="form-label small text-light">Lý do từ chối chuyển tiền (bắt buộc):</label>
-            <textarea id="rejectReasonInput" class="form-control form-control-dark mb-3" rows="3" placeholder="Nhập lý do từ chối cụ thể để lưu lịch sử và thông báo cho khách hàng..."></textarea>
+            <label for="rejectReasonInput" class="form-label small text-light">Rejection reason (required):</label>
+            <textarea id="rejectReasonInput" class="form-control form-control-dark mb-3" rows="3" placeholder="Enter a clear rejection reason..."></textarea>
             <div id="rejectModalError" class="alert alert-danger py-2 small d-none"></div>
             <div class="d-flex justify-content-end gap-2">
-              <button id="btnRejectCancel" type="button" class="btn btn-outline-secondary">Hủy</button>
-              <button id="btnRejectExecute" type="button" class="btn btn-danger fw-semibold">Xác nhận từ chối</button>
+              <button id="btnRejectCancel" type="button" class="btn btn-outline-secondary">Cancel</button>
+              <button id="btnRejectExecute" type="button" class="btn btn-danger fw-semibold">Confirm Rejection</button>
             </div>
           </div>
         </div>
@@ -516,5 +723,6 @@
   </div>
   <script type="module" src="/js/modules/refund-ops.js?v=2.0" th:src="@{/js/modules/refund-ops.js(v='2.0')}"></script>
 <script type="module" src="/js/modules/live-payout.js?v=1.0" th:src="@{/js/modules/live-payout.js(v='1.0')}"></script>
+<script type="module" src="/js/modules/fnb-ledger-ops.js?v=1.0" th:src="@{/js/modules/fnb-ledger-ops.js(v='1.0')}"></script>
 </body>
 </html>

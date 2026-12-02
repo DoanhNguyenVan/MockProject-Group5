@@ -54,6 +54,12 @@ public class VoucherRecoveryService {
     @Autowired(required = false)
     private BookingFoodItemRepository bookingFoodItemRepository;
 
+    @Autowired(required = false)
+    private RefundFinancialLedgerService ledgerService;
+
+    @Autowired(required = false)
+    private UserNotificationService userNotificationService;
+
     private volatile Consumer<VoucherRecovery> customFailureInjectorForTesting;
 
     @Value("${app.refund.voucher.expiry-days:30}")
@@ -164,6 +170,17 @@ public class VoucherRecoveryService {
                     "Cannot generate recovery voucher when refund status is " + req.getRequestStatus());
         }
 
+        // Section 4.5: For refunds with cash payout > 0, never restore voucher until cash payout is definitively SUCCEEDED.
+        boolean requiresCashPayout = req.getApprovedCashTotal() != null
+                && req.getApprovedCashTotal().compareTo(BigDecimal.ZERO) > 0;
+        if (requiresCashPayout && !"SUCCEEDED".equalsIgnoreCase(req.getPayoutStatus())) {
+            throw new com.boxcinema.common.exception.BusinessException(
+                    org.springframework.http.HttpStatus.CONFLICT,
+                    "CASH_PAYOUT_NOT_COMPLETED",
+                    "Không thể khôi phục voucher trước khi giao dịch hoàn tiền PayOS Payout thành công (trạng thái hiện tại: "
+                            + req.getPayoutStatus() + ").");
+        }
+
         BigDecimal recoveryAmount = req.getApprovedVoucherTotal() != null
                 ? req.getApprovedVoucherTotal().setScale(0, RoundingMode.HALF_UP)
                 : BigDecimal.ZERO;
@@ -265,6 +282,12 @@ public class VoucherRecoveryService {
         newPromo.setStatus("ACTIVE");
         newPromo.setPublic(false); // Never leak to public promotion dropdown
         newPromo.setPromotionSource("REFUND_RECOVERY");
+        if (oldPromo != null) {
+            newPromo.setApplicableScope(oldPromo.getApplicableScope());
+            if (oldPromo.getCinema() != null) {
+                newPromo.setCinema(oldPromo.getCinema());
+            }
+        }
         newPromo.setTargetUserId(req.getCustomerUser() != null ? req.getCustomerUser().getUserId() : null);
         newPromo.setTargetEmail(req.getPurchaseEmail());
         newPromo = promotionRepository.save(newPromo);
@@ -292,6 +315,26 @@ public class VoucherRecoveryService {
         }
 
         refundEmailService.enqueueVoucherIssuedEmail(req, vr);
+        if (userNotificationService != null) {
+            userNotificationService.notifyVoucherRestored(req, vr);
+        }
+        if (ledgerService != null) {
+            ledgerService.recordEntry(
+                    "VOUCHER_RESTORATION",
+                    "VOUCHER_RESTORE:" + req.getId(),
+                    req.getCinema() != null ? req.getCinema().getCinemaId() : null,
+                    booking.getBookingId(),
+                    req.getId(),
+                    null,
+                    null,
+                    vr.getId(),
+                    null,
+                    0L,
+                    recoveryAmount.longValue(),
+                    0L,
+                    java.util.Map.of("newVoucherCode", newCode, "scope", newPromo.getApplicableScope())
+            );
+        }
 
         RefundAuditLog audit = new RefundAuditLog();
         audit.setRefundRequestId(req.getId());

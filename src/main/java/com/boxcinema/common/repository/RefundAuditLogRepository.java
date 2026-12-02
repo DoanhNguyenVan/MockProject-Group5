@@ -9,4 +9,12 @@ import java.util.List;
 @Repository
 public interface RefundAuditLogRepository extends JpaRepository<RefundAuditLog, Long> {
     List<RefundAuditLog> findByRefundRequestIdOrderByCreatedAtDesc(Long refundRequestId);
+
+    List<RefundAuditLog> findByEntityTypeAndCinemaIdAndEventTypeOrderByCreatedAtDesc(
+            String entityType, Long cinemaId, String eventType);
+
+    List<RefundAuditLog> findByEntityTypeAndEventTypeOrderByCreatedAtDesc(
+            String entityType, String eventType);
+
+    List<RefundAuditLog> findByCinemaIdOrderByIdDesc(Long cinemaId);
 }

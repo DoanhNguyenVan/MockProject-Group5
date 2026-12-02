@@ -30,6 +30,9 @@ public class PublicRefundApiController {
     private final RefundService refundService;
     private final EvidenceStorageService evidenceStorageService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.boxcinema.refund.service.FnbCompensationService fnbCompensationService;
+
     public PublicRefundApiController(RefundService refundService, EvidenceStorageService evidenceStorageService) {
         this.refundService = refundService;
         this.evidenceStorageService = evidenceStorageService;
@@ -56,6 +59,46 @@ public class PublicRefundApiController {
         Long userId = SecurityContextUtils.resolveCurrentUserId(request);
         RefundRequestDetailDto created = refundService.submitPublicRefundRequest(body, userId, request.getRemoteAddr());
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    }
+
+    @GetMapping("/my-refunds")
+    public ResponseEntity<List<RefundRequestDetailDto>> listMyRefunds(
+            @RequestParam(defaultValue = "false") boolean rejectedOnly,
+            HttpServletRequest request) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId(request);
+        return ResponseEntity.ok(refundService.listCustomerOwnRefunds(userId, rejectedOnly));
+    }
+
+    @GetMapping("/my-refunds/{requestCode}")
+    public ResponseEntity<RefundRequestDetailDto> getMyRefundDetail(
+            @PathVariable String requestCode,
+            HttpServletRequest request) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId(request);
+        return ResponseEntity.ok(refundService.getCustomerOwnRefundDetail(requestCode, userId));
+    }
+
+    @GetMapping("/my-appeals")
+    public ResponseEntity<List<RefundAppealResponseDto>> listMyAppeals(HttpServletRequest request) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId(request);
+        return ResponseEntity.ok(refundService.listCustomerOwnAppeals(userId));
+    }
+
+    @GetMapping("/my-appeals/{appealCode}")
+    public ResponseEntity<RefundAppealResponseDto> getMyAppealDetail(
+            @PathVariable String appealCode,
+            HttpServletRequest request) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId(request);
+        return ResponseEntity.ok(refundService.getCustomerOwnAppealByCode(appealCode, userId));
+    }
+
+    @PostMapping("/my-refunds/{requestCode}/withdraw")
+    public ResponseEntity<RefundRequestDetailDto> withdrawMyRefund(
+            @PathVariable String requestCode,
+            @RequestBody(required = false) Map<String, String> body,
+            HttpServletRequest request) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId(request);
+        String reason = body != null ? body.get("reason") : null;
+        return ResponseEntity.ok(refundService.withdrawCustomerOwnRefund(requestCode, userId, reason));
     }
 
     @GetMapping("/lookup")
@@ -133,5 +176,24 @@ public class PublicRefundApiController {
             HttpServletRequest request) {
         Long userId = SecurityContextUtils.resolveCurrentUserId(request);
         return ResponseEntity.ok(refundService.getAppealsForRefundRequest(idOrCode, userId, email));
+    }
+
+    @GetMapping("/my-fnb-cases")
+    public ResponseEntity<List<Map<String, Object>>> listMyFnbCases(HttpServletRequest request) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId(request);
+        return ResponseEntity.ok(fnbCompensationService != null
+                ? fnbCompensationService.listCasesForCustomer(userId)
+                : List.of());
+    }
+
+    @PostMapping("/fnb-compensation/{caseId}/decision")
+    public ResponseEntity<Map<String, Object>> submitMyFnbSubstituteDecision(
+            @PathVariable Long caseId,
+            @RequestBody Map<String, Object> body,
+            HttpServletRequest request) {
+        Long userId = SecurityContextUtils.resolveCurrentUserId(request);
+        boolean accept = body != null && Boolean.TRUE.equals(body.get("acceptSubstitute"));
+        String note = body != null && body.get("note") != null ? String.valueOf(body.get("note")) : null;
+        return ResponseEntity.ok(fnbCompensationService.submitCustomerDecision(caseId, accept, note, userId));
     }
 }

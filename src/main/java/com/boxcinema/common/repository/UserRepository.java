@@ -38,6 +38,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByEmail(String email);
     Optional<User> findByPhone(String phone);
     Optional<User> findByGoogleId(String googleId);
+    List<User> findByRoleIgnoreCase(String role);
+    List<User> findByRoleIgnoreCaseAndCinemaId(String role, Long cinemaId);
     boolean existsByEmail(String email);
     boolean existsByPhone(String phone);
     boolean existsByPhoneIn(java.util.Collection<String> phones);
@@ -93,4 +95,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     @Query("SELECT u FROM User u WHERE UPPER(u.accountStatus) IN ('PENDING_VERIFICATION', 'PENDING') AND u.createdAt < :cutoff")
     List<User> findPendingAccountsOlderThan(@Param("cutoff") LocalDateTime cutoff);
+
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = false, flushAutomatically = true)
+    @Query("UPDATE User u SET u.lastLoginAt = :lastLoginAt WHERE u.userId = :userId")
+    int updateLastLoginAt(@Param("userId") Long userId, @Param("lastLoginAt") LocalDateTime lastLoginAt);
 }

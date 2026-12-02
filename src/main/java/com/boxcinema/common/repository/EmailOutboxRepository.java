@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -34,4 +35,12 @@ public interface EmailOutboxRepository extends JpaRepository<EmailOutbox, Long> 
     List<Long> findProcessingIdsForUpdateSkipLocked(@Param("batchSize") int batchSize);
 
     boolean existsByDedupKey(String dedupKey);
+
+    Optional<EmailOutbox> findByDedupKey(String dedupKey);
+
+    List<EmailOutbox> findByIncidentIdOrderByCreatedAtDescIdDesc(Long incidentId);
+
+    List<EmailOutbox> findByIncidentIdAndStatusInOrderByCreatedAtAsc(Long incidentId, Collection<String> statuses);
+
+    List<EmailOutbox> findByRefundRequestIdOrderByCreatedAtDescIdDesc(Long refundRequestId);
 }

@@ -162,3 +162,49 @@ Two QA-side test issues (not production defects) were also corrected during the 
 6. **Concurrency coverage is bounded** (8–12 threads on a single JVM and single MySQL node); behavior under multi-node deployment is analyzed by lock design (canonical lock order) rather than load-tested.
 7. **Dev configuration fallbacks** noted in section 3 must be overridden outside local development.
 8. **Pre-existing dirty working tree** (user changes from before Stage 0) was intentionally left untouched; only stage-owned files were committed.
+
+---
+
+## 6. Stage 8–11 Final Verification Update (`2026-12-01`)
+
+- **Safety Posture During All Automated Tests:** `PAYOS_PAYOUT_MODE=LIVE` / `MOCK` in integration tests used `payOsPayoutService.setCustomTransportExecutor(...)` exclusively (mocked HTTP transport with test checksum key) against `box_cinema_test`. **Zero real PayOS endpoints were called and zero real money moved.**
+
+### 6.1 Verified Multi-Module Backend Run (Clean Build + 16 Test Classes)
+```text
+mvn -o clean test "-Dtest=MasterRefundFnbIncidentLedgerIntegrationTest,AdminManagerGovernanceIntegrationTest,FinalRefundUserJourneysIntegrationTest,ManagerFullAuthorityAndAdminReplacementIntegrationTest,RefundRejectionAppealNotificationIntegrationTest,LivePayoutControlAuthorizationTest,LivePayoutGateAndWorkflowTest,PayOsPayoutSignatureAndBankSecurityTest,PurchaseSnapshotServiceTest,PromotionServiceTest,StaffCheckinServiceImplTest,StaffPosServiceImplTest,AuthenticationArchitectureIntegrationTest,TicketServiceImplTest,BookingContextApiControllerTest,BookingQrServiceImplTest"
+```
+- **Actual Result:** **`Tests run: 79, Failures: 0, Errors: 0, Skipped: 0`** — **`BUILD SUCCESS`** (total time `02:45 min`).
+- Covers: Stage 11 (`MasterRefundFnbIncidentLedgerIntegrationTest`), Stage 10 (`AdminManagerGovernanceIntegrationTest`), Stage 9 (`FinalRefundUserJourneysIntegrationTest`), Stage 8 (`ManagerFullAuthorityAndAdminReplacementIntegrationTest`), Appeals/Notifications, PayOS Live Gate/Signature/AES Encryption, Voucher Hamilton Allocation, Promotions, Bookings, Tickets/QR, Staff Checkin/POS, and Auth Architecture.
+- **Note on Pre-Policy / Superseded Legacy Tests Observed in Earlier Run (`74 tests: 4 Failures, 1 Error`):**
+  - `PayOsPayoutWebhookResilienceIntegrationTest` (`2` failures) & earlier Stage 1/3 tests assert the superseded pre-Stage-8 rule where Admin directly executed payouts on Cinemas with an active Manager (now intentionally blocked with `403 MANAGER_OWNS_CINEMA_OPERATIONS`).
+  - `PayOsCollectionAndBookingIntegrationTest` (`2` failures, `1` error) reflects pre-existing user edits moving `allowSimulate` off `PaymentApiController` before Stage 7.
+
+### 6.2 Verified Frontend UI Run (`node --test`)
+```text
+node --test tests/frontend/fnb-incident-voucher-ledger-ui.test.mjs tests/frontend/admin-manager-governance-ui.test.mjs tests/frontend/final-refund-ui-spec.test.mjs tests/frontend/manager-full-authority.test.mjs tests/frontend/customer-refund-navigation.test.mjs tests/frontend/notifications-appeal-ui.test.mjs tests/frontend/stage4-refund-ui.test.mjs tests/frontend/refund-ui.test.mjs tests/frontend/live-payout.test.mjs
+```
+- **Actual Result:** **`39/39 PASS`** (`0 failures, 0 cancelled, 0 skipped`).
+- **Pre-existing Non-Refund Test Note:** Running wildcard `tests/frontend/*.test.mjs` hits pre-existing user-workspace drift in untouched `security-guards.test.mjs` (`templates/staff/checkin.html` moved to `public/scanner.html`) and `theme.test.mjs` (`mobileThemeToggle`). All 9 refund/governance/F&B/booking-payment/admin UI test suites pass 100%.
+
+### 6.3 Database Migrations Verified
+- `migration_v7` through `migration_v10` (`database/migration_v10_fnb_compensation_incidents_ledger.sql` + `rollback_v10`) applied and verified (`EXIT=0`) on both `box_cinema_test` and `box_cinema` after pre-migration `mysqldump` backups.
+
+---
+
+## 7. Stage 12 Final Verification Update (`2026-12-01`)
+
+### 7.1 Verified Clean 17-Class Backend Suite (Stage 12 + Multi-Module Regression)
+```text
+mvn -o clean test "-Dtest=MassIncidentShowtimeCancellationIntegrationTest,MasterRefundFnbIncidentLedgerIntegrationTest,AdminManagerGovernanceIntegrationTest,FinalRefundUserJourneysIntegrationTest,ManagerFullAuthorityAndAdminReplacementIntegrationTest,RefundRejectionAppealNotificationIntegrationTest,LivePayoutControlAuthorizationTest,LivePayoutGateAndWorkflowTest,PayOsPayoutSignatureAndBankSecurityTest,PurchaseSnapshotServiceTest,PromotionServiceTest,StaffCheckinServiceImplTest,StaffPosServiceImplTest,AuthenticationArchitectureIntegrationTest,TicketServiceImplTest,BookingContextApiControllerTest,BookingQrServiceImplTest"
+```
+- **Actual Observed Result:** **`Tests run: 83, Failures: 0, Errors: 0, Skipped: 0`** — **`BUILD SUCCESS`** (`02:18 min`, mocked `PayOsPayoutService.TransportExecutor` exclusively, zero real money transfers).
+- **Stage 12 Coverage (`MassIncidentShowtimeCancellationIntegrationTest`, covering Scenarios 1–27):** Multi-showtime cancellation in assigned Cinema leaving unrelated showtimes/Cinemas untouched; unpaid & already-refunded exclusion; live Impact Preview; idempotent & 4-thread concurrent refund case generation; full cash / partial voucher (`ONE ORDER = ONE VOUCHER`) + deferred post-payout voucher recovery; F&B Case A (`UNPREPARED` cancelled & refunded), Case B (`PREPARED_UNDELIVERED` cancelled + internal waste recorded & refunded), Case C (`PICKED_UP`/`DELIVERED` excluded from auto F&B refund); mixed valid/invalid independent Bulk Approval without rollback + Customer adding missing bank details to existing auto-generated refund without duplication; Controlled Bulk Payout partial timeout -> `UNKNOWN` (no auto-retry) -> poll reconciliation -> `SUCCEEDED` -> deferred 25,000 VND voucher recovery; individualized Vietnamese EmailOutbox privacy & retry-failed-only behavior + `noticeMinutesBeforeShowtime`; sanitized masked-only CSV export; Staff `403`, cross-Cinema Manager `403`, Admin read-only vs Replacement Admin after explicit takeover.
+
+### 7.2 Verified 10-Suite Frontend Run (`node --test`)
+```text
+node --test tests/frontend/mass-incident-bulk-ui.test.mjs tests/frontend/fnb-incident-voucher-ledger-ui.test.mjs tests/frontend/admin-manager-governance-ui.test.mjs tests/frontend/final-refund-ui-spec.test.mjs tests/frontend/manager-full-authority.test.mjs tests/frontend/customer-refund-navigation.test.mjs tests/frontend/notifications-appeal-ui.test.mjs tests/frontend/live-payout.test.mjs tests/frontend/refund-ui.test.mjs tests/frontend/stage4-refund-ui.test.mjs
+```
+- **Actual Observed Result:** **`40/40 PASS`** (`0 failures, 0 cancelled, 0 skipped`), confirming zero `innerHTML`/`outerHTML`/`insertAdjacentHTML` sinks across `mass-incident-bulk.js` and all refund UI modules.
+
+### 7.3 Database Migration v11
+- `database/migration_v11_mass_incident_showtime_cancellation_bulk_refund.sql` (plus `rollback_v11`) applied and verified on `box_cinema_test` (`MIGRATE_TEST_EXIT=0`) and `box_cinema` (`MIGRATE_PROD_EXIT=0`) after pre-v11 `mysqldump` backups.

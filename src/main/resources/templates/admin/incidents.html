@@ -10,24 +10,24 @@
         <div class="admin-page-heading mb-4">
           <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
             <div>
-              <p class="admin-eyebrow">SYSTEM-WIDE GOVERNANCE</p>
-              <h1>Incidents, Customer Refund Appeals &amp; Staff Error Logs</h1>
-              <p>Create, update (including customer_notified_at for late incident deadline calculation), verify, or delete unlinked incidents across all branches, and resolve customer refund appeals.</p>
+              <p class="admin-eyebrow">INCIDENT OPERATIONS</p>
+              <h1>Incidents &amp; Customer Appeals</h1>
+              <p>Verify cinema incidents, review appeal decisions, and inspect staff accountability records.</p>
             </div>
-            <button id="btnToggleIncidentForm" type="button" class="btn btn-sm btn-warning">+ Tạo sự cố hệ thống mới</button>
+            <button id="btnToggleIncidentForm" type="button" class="btn btn-sm btn-warning">+ Create System Incident</button>
           </div>
         </div>
 
         <div id="opsIncidentFormCard" class="card bg-dark border-warning p-3 mb-3 d-none">
-          <h6 id="incFormHeading" class="text-warning mb-2">Tạo / Cập nhật sự cố rạp toàn hệ thống (Không tự động hoàn tiền)</h6>
+          <h6 id="incFormHeading" class="text-warning mb-2">Create / Update System-Wide Cinema Incident (Does not auto-refund)</h6>
           <input type="hidden" id="incFormId" value="">
           <div class="row g-2 mb-2">
             <div class="col-md-3">
-              <label class="form-label small text-secondary mb-1">Rạp (Cinema ID)</label>
-              <input type="number" id="incFormCinemaId" class="form-control form-control-sm form-control-dark" placeholder="Cinema ID (VD: 1)" min="1" value="1">
+              <label class="form-label small text-secondary mb-1">Cinema ID</label>
+              <input type="number" id="incFormCinemaId" class="form-control form-control-sm form-control-dark" placeholder="Cinema ID (e.g., 1)" min="1" value="1">
             </div>
             <div class="col-md-2">
-              <label class="form-label small text-secondary mb-1">Nhóm sự cố</label>
+              <label class="form-label small text-secondary mb-1">Incident Group</label>
               <select id="incFormGroup" class="form-select form-select-sm form-select-dark">
                 <option value="CINEMA_INCIDENT">CINEMA_INCIDENT</option>
                 <option value="PRODUCT_INCIDENT">PRODUCT_INCIDENT</option>
@@ -35,11 +35,11 @@
               </select>
             </div>
             <div class="col-md-2">
-              <label class="form-label small text-secondary mb-1">Loại sự cố</label>
+              <label class="form-label small text-secondary mb-1">Incident Type</label>
               <input type="text" id="incFormType" class="form-control form-control-sm form-control-dark" placeholder="PROJECTOR_FAILURE...">
             </div>
             <div class="col-md-2">
-              <label class="form-label small text-secondary mb-1">Mức độ</label>
+              <label class="form-label small text-secondary mb-1">Severity</label>
               <select id="incFormSeverity" class="form-select form-select-sm form-select-dark">
                 <option value="MEDIUM">MEDIUM</option>
                 <option value="HIGH">HIGH</option>
@@ -48,33 +48,33 @@
               </select>
             </div>
             <div class="col-md-3">
-              <label class="form-label small text-secondary mb-1">Thông báo khách (customerNotifiedAt)</label>
+              <label class="form-label small text-secondary mb-1">Customer Notified At (customerNotifiedAt)</label>
               <input type="datetime-local" id="incFormCustomerNotifiedAt" class="form-control form-control-sm form-control-dark">
             </div>
           </div>
           <div class="row g-2 mb-2">
             <div class="col-md-5">
-              <input type="text" id="incFormTitle" class="form-control form-control-sm form-control-dark" placeholder="Tiêu đề sự cố (bắt buộc)...">
+              <input type="text" id="incFormTitle" class="form-control form-control-sm form-control-dark" placeholder="Incident title (required)...">
             </div>
             <div class="col-md-2">
               <input type="number" id="incFormShowtimeId" class="form-control form-control-sm form-control-dark" placeholder="Showtime ID">
             </div>
             <div class="col-md-3">
-              <input type="text" id="incFormBookingCode" class="form-control form-control-sm form-control-dark" placeholder="Booking Code (tùy chọn)">
+              <input type="text" id="incFormBookingCode" class="form-control form-control-sm form-control-dark" placeholder="Booking Code (optional)">
             </div>
             <div class="col-md-2">
-              <input type="number" id="incFormAffectedQty" class="form-control form-control-sm form-control-dark" placeholder="Số lượng" min="1" value="1">
+              <input type="number" id="incFormAffectedQty" class="form-control form-control-sm form-control-dark" placeholder="Quantity" min="1" value="1">
             </div>
           </div>
           <div class="row g-2 mb-2">
             <div class="col-md-8">
-              <textarea id="incFormDescription" class="form-control form-control-sm form-control-dark" rows="2" placeholder="Mô tả chi tiết nguyên nhân và phạm vi ảnh hưởng..."></textarea>
+              <textarea id="incFormDescription" class="form-control form-control-sm form-control-dark" rows="2" placeholder="Describe root cause and affected scope in detail..."></textarea>
             </div>
             <div class="col-md-4">
-              <input type="text" id="incFormEvidenceUrl" class="form-control form-control-sm form-control-dark mb-1" placeholder="Evidence URL / Tên file minh chứng">
+              <input type="text" id="incFormEvidenceUrl" class="form-control form-control-sm form-control-dark mb-1" placeholder="Evidence URL / File Name">
               <div class="d-flex gap-2">
-                <button id="btnSaveIncident" type="button" class="btn btn-sm btn-success w-100">Lưu sự cố</button>
-                <button id="btnCancelIncidentEdit" type="button" class="btn btn-sm btn-outline-secondary">Đóng</button>
+                <button id="btnSaveIncident" type="button" class="btn btn-sm btn-success w-100">Save Incident</button>
+                <button id="btnCancelIncidentEdit" type="button" class="btn btn-sm btn-outline-secondary">Close</button>
               </div>
             </div>
           </div>
@@ -120,7 +120,7 @@
         <!-- Customer Refund Appeals Section -->
         <div class="card bg-dark border-secondary p-3 mb-4">
           <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-            <h5 class="mb-0 text-white">Customer Refund Appeals (Kháng nghị hoàn tiền của khách hàng)</h5>
+            <h5 class="mb-0 text-white">Customer Refund Appeals</h5>
             <div class="d-flex gap-2">
               <select id="opsAppealStatusFilter" class="form-select form-select-sm form-select-dark">
                 <option value="">All Appeal Statuses</option>

@@ -2,8 +2,10 @@ package com.boxcinema.admin.service;
 
 import com.boxcinema.admin.dto.AdminAccountDto;
 import com.boxcinema.common.entity.Cinema;
+import com.boxcinema.common.entity.ManagerCinemaAssignment;
 import com.boxcinema.common.entity.User;
 import com.boxcinema.common.repository.CinemaRepository;
+import com.boxcinema.common.repository.ManagerCinemaAssignmentRepository;
 import com.boxcinema.common.repository.UserRepository;
 import com.boxcinema.common.service.PasswordHashService;
 import com.boxcinema.common.service.SessionManagementService;
@@ -27,6 +29,9 @@ public class AdminAccountService {
     private final SessionManagementService sessionManagementService;
     private final PasswordHashService passwordHashService;
     private final CinemaRepository cinemaRepository;
+
+    @Autowired(required = false)
+    private ManagerCinemaAssignmentRepository managerCinemaAssignmentRepository;
 
     public AdminAccountService(UserRepository userRepository, SessionManagementService sessionManagementService) {
         this(userRepository, sessionManagementService, new PasswordHashService(), null);
@@ -144,7 +149,17 @@ public class AdminAccountService {
         } else {
             newUser.setCinemaId(null);
         }
-        userRepository.saveAndFlush(newUser);
+        User saved = userRepository.saveAndFlush(newUser);
+        if ("MANAGER".equalsIgnoreCase(normalizedRole) && saved.getCinemaId() != null) {
+            syncManagerAssignmentHistory(saved.getUserId(), saved.getCinemaId(), actorId, "Assigned during account creation");
+        }
+    }
+
+    @Transactional
+    public User createManagedAccount(String fullName, String email, String phone, String role, Long cinemaId, String rawPassword, Long actorId) {
+        createAccount(fullName, email, phone, role, cinemaId, rawPassword, actorId);
+        return userRepository.findByEmail(email != null ? email.trim().toLowerCase(Locale.ROOT) : "")
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Account created but lookup failed."));
     }
 
     @Transactional
@@ -188,6 +203,7 @@ public class AdminAccountService {
         target.setFullName(cleanName);
         target.setPhone(cleanPhone);
         target.setRole(normalizedRole);
+        Long previousCinemaId = target.getCinemaId();
         if (!"CUSTOMER".equalsIgnoreCase(normalizedRole) && cinemaId != null && cinemaId > 0) {
             target.setCinemaId(cinemaId);
         } else {
@@ -195,8 +211,45 @@ public class AdminAccountService {
         }
 
         userRepository.saveAndFlush(target);
+        if (("MANAGER".equalsIgnoreCase(normalizedRole) || "MANAGER".equalsIgnoreCase(oldRole))
+                && !Objects.equals(previousCinemaId, target.getCinemaId())) {
+            syncManagerAssignmentHistory(target.getUserId(),
+                    "MANAGER".equalsIgnoreCase(normalizedRole) ? target.getCinemaId() : null,
+                    actorId,
+                    "Updated via Admin Accounts");
+        }
         if (roleChanged && sessionManagementService != null) {
             sessionManagementService.invalidateUserSessions(targetId);
+        }
+    }
+
+    private void syncManagerAssignmentHistory(Long managerUserId, Long newCinemaId, Long adminId, String reason) {
+        if (managerCinemaAssignmentRepository == null || managerUserId == null) {
+            return;
+        }
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        for (ManagerCinemaAssignment active : managerCinemaAssignmentRepository
+                .findByManagerUserIdAndStatusIgnoreCaseOrderByEffectiveStartAtDescIdDesc(managerUserId, "ACTIVE")) {
+            if (newCinemaId != null && newCinemaId.equals(active.getCinemaId())) {
+                return;
+            }
+            active.setStatus("ENDED");
+            active.setActivePairLock(null);
+            active.setEffectiveEndAt(now);
+            active.setEndedByAdminId(adminId);
+            active.setEndReason(reason);
+            managerCinemaAssignmentRepository.save(active);
+        }
+        if (newCinemaId != null) {
+            ManagerCinemaAssignment next = new ManagerCinemaAssignment();
+            next.setManagerUserId(managerUserId);
+            next.setCinemaId(newCinemaId);
+            next.setStatus("ACTIVE");
+            next.setActivePairLock(managerUserId + ":" + newCinemaId);
+            next.setEffectiveStartAt(now);
+            next.setAssignedByAdminId(adminId);
+            next.setAssignmentReason(reason);
+            managerCinemaAssignmentRepository.save(next);
         }
     }
 

@@ -287,9 +287,95 @@ public class PayoutEligibilityService {
         return new EvaluationResult(reasons.isEmpty(), reasons, errorCode, Math.max(0L, amountVnd));
     }
 
+    public record BookingFinancialSummary(
+            long originalSettledAmountVnd,
+            long previouslyRefundedCashVnd,
+            long activeReservationsExcludingCurrentVnd,
+            long currentRequestReservationVnd,
+            long currentRequestSettledVnd,
+            long remainingRefundableBeforeCurrentVnd,
+            long remainingRefundableAfterCurrentVnd
+    ) {}
+
+    public BookingFinancialSummary computeBookingFinancialSummary(Booking booking, Payment paidPayment, RefundRequest currentReq) {
+        if (booking == null) {
+            return new BookingFinancialSummary(0L, 0L, 0L, 0L, 0L, 0L, 0L);
+        }
+        long settledCap = computeEffectivePaidCap(booking, paidPayment);
+        Long bookingId = booking.getBookingId();
+        Long excludeId = currentReq != null ? currentReq.getId() : null;
+
+        long prevSucceeded = payoutRepository.sumSucceededAmountByBookingIdExcludingRequest(bookingId, excludeId);
+        long otherInFlightTx = payoutRepository.sumInFlightAmountByBookingIdExcludingRequest(bookingId, excludeId);
+        long otherReservedRequests = 0L;
+        if (refundRequestRepository != null) {
+            for (RefundRequest sib : refundRequestRepository.findByBooking_BookingIdOrderByCreatedAtDesc(bookingId)) {
+                if (excludeId != null && excludeId.equals(sib.getId())) {
+                    continue;
+                }
+                String sibStatus = upper(sib.getRequestStatus());
+                boolean isReservedStatus = "PAYOUT_APPROVED".equals(sibStatus)
+                        || "AWAITING_PAYOUT_APPROVAL".equals(sibStatus)
+                        || "PAYOUT_PROCESSING".equals(sibStatus);
+                if (isReservedStatus && sib.getApprovedCashTotal() != null) {
+                    List<PayOsPayoutTransaction> sibTxs = payoutRepository.findByRefundRequest_IdOrderByAttemptCountDesc(sib.getId());
+                    boolean alreadyCountedInTx = sibTxs.stream()
+                            .anyMatch(tx -> Set.of("PENDING", "PROCESSING", "SUCCEEDED").contains(upper(tx.getStatus())));
+                    if (!alreadyCountedInTx) {
+                        otherReservedRequests += PurchaseSnapshotService.toVndLong(sib.getApprovedCashTotal());
+                    }
+                }
+            }
+        }
+        long activeExcludingCurrent = otherInFlightTx + otherReservedRequests;
+
+        long currentSettled = 0L;
+        long currentReservation = 0L;
+        if (currentReq != null && currentReq.getId() != null) {
+            List<PayOsPayoutTransaction> currentTxs = payoutRepository.findByRefundRequest_IdOrderByAttemptCountDesc(currentReq.getId());
+            long succeededSum = currentTxs.stream()
+                    .filter(tx -> "SUCCEEDED".equalsIgnoreCase(tx.getStatus()) && tx.getAmount() != null)
+                    .mapToLong(PayOsPayoutTransaction::getAmount)
+                    .sum();
+            long inFlightSum = currentTxs.stream()
+                    .filter(tx -> Set.of("PENDING", "PROCESSING").contains(upper(tx.getStatus())) && tx.getAmount() != null)
+                    .mapToLong(PayOsPayoutTransaction::getAmount)
+                    .sum();
+            String curReqStatus = upper(currentReq.getRequestStatus());
+            String curPayoutStatus = upper(currentReq.getPayoutStatus());
+            if (succeededSum > 0L) {
+                currentSettled = succeededSum;
+            } else if ("COMPLETED".equals(curReqStatus) || "PAYOUT_SUCCEEDED".equals(curReqStatus) || "SUCCEEDED".equals(curPayoutStatus)) {
+                currentSettled = currentReq.getApprovedCashTotal() != null
+                        ? PurchaseSnapshotService.toVndLong(currentReq.getApprovedCashTotal())
+                        : 0L;
+            } else if (inFlightSum > 0L) {
+                currentReservation = inFlightSum;
+            } else if (Set.of("AWAITING_PAYOUT_APPROVAL", "PAYOUT_APPROVED", "PAYOUT_PROCESSING").contains(curReqStatus)
+                    && !TERMINAL_REJECT_CANCEL_STATUSES.contains(curReqStatus)) {
+                currentReservation = currentReq.getApprovedCashTotal() != null
+                        ? PurchaseSnapshotService.toVndLong(currentReq.getApprovedCashTotal())
+                        : 0L;
+            }
+        }
+
+        long remBeforeCurrent = Math.max(0L, settledCap - prevSucceeded - activeExcludingCurrent);
+        long remAfterCurrent = Math.max(0L, remBeforeCurrent - currentSettled - currentReservation);
+        return new BookingFinancialSummary(
+                settledCap,
+                prevSucceeded,
+                activeExcludingCurrent,
+                currentReservation,
+                currentSettled,
+                remBeforeCurrent,
+                remAfterCurrent
+        );
+    }
+
     public long computeCommittedOrApprovedAmountExcluding(Long bookingId, Long excludeRefundRequestId) {
         if (bookingId == null) return 0L;
-        long sum = payoutRepository.sumCommittedOrInFlightAmountByBookingId(bookingId);
+        long sum = payoutRepository.sumSucceededAmountByBookingIdExcludingRequest(bookingId, excludeRefundRequestId)
+                + payoutRepository.sumInFlightAmountByBookingIdExcludingRequest(bookingId, excludeRefundRequestId);
         if (refundRequestRepository != null) {
             for (RefundRequest sib : refundRequestRepository.findByBooking_BookingIdOrderByCreatedAtDesc(bookingId)) {
                 if (excludeRefundRequestId != null && excludeRefundRequestId.equals(sib.getId())) {

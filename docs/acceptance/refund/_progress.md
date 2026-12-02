@@ -444,3 +444,241 @@ SCRATCH_DB_DROPPED=true
 - **Stage 4 Commit Hash:** `e834a68` (`e834a6880a8499b94a8608f0163a4b41931384b3`) on branch `feat/refund-payos-payout`
   - Commit message: `feat(refund): complete Stage 4 frontend integration tests and wiring verification`
   - Staged & committed ONLY the 2 newly created Stage 4 test files + `docs/acceptance/refund/_progress.md` (`3` files total); pre-existing dirty tracked/untracked files (`217` entries: `92 M`, `120 ??`, `5 D`) remain preserved untouched in the working tree.
+
+
+---
+
+## Stage 6 — Complete Refund Rejection, Customer Appeal & Persistent Notification System (`2026-12-01`)
+
+- **Branch:** `main` (built cleanly on top of `e7196a2`, preserving all existing financial execution settings and Stage 0–4 work)
+- **Status:** `PASS` (for all new Rejection, Appeal, Notification Center, Evidence Security, and Authorization tests; pre-existing `e7196a2` blockers documented honestly below)
+
+### 1. Implemented Functionality
+- **Persistent In-App Notification Center (`user_notifications`):**
+  - Entity/Repo/DTO/Service/Controller: `UserNotification`, `UserNotificationRepository`, `UserNotificationDto`, `UserNotificationService`, `NotificationApiController` (`/api/notifications/**`).
+  - Strictly scoped to authenticated user (`403 NOTIFICATION_ACCESS_DENIED` on cross-user access), deduplicated via `uk_user_notifications_dedup (dedup_key)`.
+  - Navbar Notification Bell (`fragments/navbar.html` + `static/js/modules/notifications.js`): unread badge, dropdown list, full message & timestamp, mark one read, mark all read, All/Unread filter, 30s polling, click-to-navigate to exact `targetUrl`.
+- **Refund Rejection Workflow (`RefundApprovalTxService`, `RefundEmailService`):**
+  - Mandatory rejection reason enforced across `DECIDE_ITEMS` full rejection (`400 REJECTION_REASON_REQUIRED`), `MARK_INELIGIBLE`, and `PAYOUT_REJECTED`.
+  - Separate customer-visible `decision_note` and staff-only `internal_note` (never exposed in customer DTOs, notifications, or emails).
+  - Sets `rejected_at` and configurable `appeal_deadline_at` (`app.refund.appeal-window-days`, default `7` days in `Asia/Ho_Chi_Minh`).
+  - Persists exactly one Vietnamese in-app notification + one transactional `EmailOutbox` record per rejection round with direct link to `/contact?refundCode=...`.
+- **Customer Appeal Submission & State Machine (`RefundAppealService`, `PublicRefundApiController`):**
+  - Exact states: `APPEAL_SUBMITTED -> APPEAL_UNDER_REVIEW -> APPEAL_ACCEPTED / APPEAL_REJECTED`; invalid transitions rejected (`409 APPEAL_ALREADY_DECIDED`).
+  - Enforces ownership (`403 APPEAL_ACCESS_DENIED`), `REJECTED` eligibility, configurable 7-day `Asia/Ho_Chi_Minh` deadline (`409 APPEAL_DEADLINE_EXPIRED`), and duplicate/concurrent lock (`active_appeal_lock` -> `409 APPEAL_ALREADY_OPEN`).
+  - `APPEAL_ACCEPTED`: reopens original refund to `UNDER_REVIEW` (`UNDER_VERIFICATION`), preserves original rejection history, notifies customer & responsible Manager/Admin, and **never** auto-approves or creates payouts.
+  - `APPEAL_REJECTED`: preserves original `REJECTED` state and appeal rejection reason, creates zero payouts, notifies customer.
+  - Customer UI (`contact-refund.js`): REJECTED banner with reason/date/deadline/expired warning, real file upload via `/api/refunds/evidence/upload` (linked to `refundRequestId`), timeline, and auto-lookup from notification URL.
+- **Manager & Admin Appeal Management (`ManagerRefundApiController`, `AdminRefundApiController`, `admin/refunds.html`, `refund-ops.js`):**
+  - Search/filter by cinema (Admin), status, customer/code keyword, date range.
+  - Separate customer-visible decision explanation (mandatory) and `internalNote` (Manager/Admin only).
+  - `GET /api/admin/refunds/{id}/audit-logs` & `GET /api/manager/refunds/{id}/audit-logs` (cinema-scoped).
+  - Backend-enforced RBAC: Manager cinema isolation (`403 CROSS_CINEMA_APPEAL_FORBIDDEN`), Admin system-wide, Staff blocked (`403`).
+
+### 2. Database Changes (`migration_v8`)
+- Added `database/migration_v8_refund_notifications_and_appeal_enhancements.sql` and `database/rollback_v8_refund_notifications_and_appeal_enhancements.sql`:
+  - Created `user_notifications` table with FK to `users`, `refund_requests`, `refund_appeals`, unique `dedup_key`, and user/read/created indexes.
+  - Added `internal_note`, `rejected_at`, `appeal_deadline_at` to `refund_requests` and `internal_note` to `refund_appeals` (idempotent + backfilled).
+- Verified on isolated scratch DB `boxcinema_v8_verify_scratch` (UTF-8 backup `410,682` bytes -> restore `0` -> idempotent re-run `0` -> rollback `0` -> re-apply `0` -> scratch DB dropped) and applied cleanly (`exit 0`) to both `box_cinema_test` and `box_cinema`.
+
+### 3. API Changes
+- `GET /api/notifications` (`unreadOnly`, `page`, `size`), `GET /api/notifications/unread-count`, `GET /api/notifications/{id}`, `PATCH|POST /api/notifications/{id}/read`, `POST /api/notifications/read-all`.
+- `GET /api/refunds/public/my-refunds?rejectedOnly=false` (authenticated customer's own refunds with `appealEligible`, `appealDeadlineAt`, zero `internalNote`).
+- Enhanced `GET /api/admin/refunds/appeals` and `GET /api/manager/refunds/appeals` with `search`, `fromDate`, `toDate`; added `GET /api/{admin,manager}/refunds/{id}/audit-logs`.
+
+### 4. Notification Events (In-App + Transactional Email Outbox)
+1. `REFUND_REJECTED` (Customer)
+2. `APPEAL_SUBMITTED` (Customer + Cinema Managers + Admins)
+3. `APPEAL_UNDER_REVIEW` (Customer)
+4. `APPEAL_ACCEPTED` (Customer)
+5. `REFUND_REOPENED_FOR_REVIEW` (Cinema Managers + Admins)
+6. `APPEAL_REJECTED` (Customer)
+
+### 5. Tests Executed & Actual Results
+- **New Backend Integration Suite (`RefundRejectionAppealNotificationIntegrationTest`):** **PASS (2/2, 0 failures, 0 errors)** — covers mandatory rejection reason, single notification + email outbox, internal note privacy, dedup, notification isolation/unread/read, appeal deadline expiry (`409`), ownership (`403`), evidence security upload & authorized download, 4-thread concurrent appeal submission, full state machine & invalid transition (`409`), `APPEAL_ACCEPTED` -> `UNDER_REVIEW` with zero auto-payout, `APPEAL_REJECTED` preservation, Manager cinema isolation (`403`), Admin search, Staff block (`403`), and transaction rollback safety.
+- **Unmodified Refund/Security Suites:**
+  - `Stage1VoucherCalculationAndDeadlineTest`: **PASS (10/10)**
+  - `LivePayoutControlAuthorizationTest`: **PASS (4/4)**
+  - `LivePayoutGateAndWorkflowTest`: **PASS (21/21)**
+  - `PayOsPayoutSignatureAndBankSecurityTest`: **PASS (6/6)**
+  - `PurchaseSnapshotServiceTest`: **PASS (3/3)**
+- **Frontend Tests (`notifications-appeal-ui.test.mjs`, `stage4-refund-ui.test.mjs`, `refund-ui.test.mjs`, `live-payout.test.mjs`):** **PASS (24/24, 0 failures)**.
+- **Pre-Existing Blockers on `main` (`e7196a2`, untouched per Rule 13):**
+  - `BLOCKED / FAIL (pre-existing)`: Commit `e7196a2` enforced LIVE PayOS payout mode globally in `PayOsPayoutService`, causing 20 pre-existing mock-payout integration assertions to observe `PAYOUT_FAILED` instead of mock `SUCCEEDED`/`COMPLETED` (not modified because Rule 13 forbids changing financial execution settings).
+  - `FAIL (pre-existing)`: `Stage4FrontendTemplatesAndWiringTest` hits `Ambiguous handler methods mapped for '/manager'` between `ManagerShowtimeController` and `ManagerPageController` introduced on `main`.
+  - `FAIL (pre-existing)`: `tests/frontend/theme.test.mjs:143` expects `id="mobileThemeToggle"` which was previously removed from `navbar.html` on `main`.
+
+
+---
+
+## Stage 7 — Refund Module UX, Page Layout & Navigation Completion (`2026-12-01`)
+
+- **Status:** `PASS`
+- **Implemented Customer Navigation & Pages (`CustomerRefundPageController`, `SecurityConfig` `authenticatedNotStaff`):**
+  - `GET /my-refunds` (`templates/customer/refunds.html`) — Breadcrumbs, compact 4-metric status summary, 3 clean tabs (*Yêu cầu hoàn tiền của tôi*, *Khiếu nại của tôi*, *Trung tâm Thông báo*), search/status filter, zero DB IDs/raw JSON/internal notes.
+  - `GET /my-refunds/{requestCode}` (`templates/customer/refund-detail.html`) — Two-column desktop / single-column mobile layout, rejection reason + appeal deadline banner, one prominent state-contextual CTA, bank account summary (masked), full timeline, appeal history, and inline reply form when `MORE_INFO_REQUIRED`.
+  - `GET /my-refunds/{requestCode}/appeal` (`templates/customer/refund-appeal.html`) — Dedicated Submit Appeal form bound to the original rejected refund with secure evidence file upload (`/api/refunds/evidence/upload`), redirecting back to `/my-refunds/{requestCode}?appealSubmitted=1` on success.
+  - Added Customer APIs: `GET /api/refunds/public/my-refunds/{requestCode}` (ownership-enforced `403 REFUND_ACCESS_DENIED`, never leaks `internalNote`), `GET /api/refunds/public/my-appeals`.
+  - Linked `/my-refunds` in `fragments/navbar.html` account menu and updated `UserNotificationService` to route authenticated customer notifications (including `REFUND_MORE_INFO`, `REFUND_REJECTED`, and all appeal events) directly to `/my-refunds/{requestCode}`.
+- **Refined Manager & Admin Navigation & Layouts:**
+  - Added `/manager/appeals` (`ManagerPageController`) and `/admin/appeals` (`AdminRefundPageController`) + deep-link support in `refund-ops.js` (`?tab=appeals&appealId=...`, `?refundId=...`).
+  - Added breadcrumbs, quick navigation links (`/manager/appeals`, `/admin/appeals`, `/admin/activity-logs`), and 4-stage Admin financial separation (*Phê duyệt nghiệp vụ → Kiểm tra tài chính & phí → Thực thi duyệt chi → Xác nhận nhà cung cấp*).
+- **Verification Results:**
+  - Backend (`RefundRejectionAppealNotificationIntegrationTest`, `LivePayoutControlAuthorizationTest`, `LivePayoutGateAndWorkflowTest`): **28/28 PASS (`BUILD SUCCESS`)** — verified `/my-refunds/**` RBAC (anonymous `302`, `STAFF` `403`, `CUSTOMER` `200`), cross-customer ownership (`403 REFUND_ACCESS_DENIED`), `/manager/appeals` & `/admin/appeals` RBAC, `REQUEST_MORE_INFO` persistent notification linking to `/my-refunds/{code}`, and full rejection/appeal lifecycle.
+  - Frontend (`customer-refund-navigation.test.mjs`, `notifications-appeal-ui.test.mjs`, `stage4-refund-ui.test.mjs`, `refund-ui.test.mjs`, `live-payout.test.mjs`): **26/26 PASS (0 failures)**.
+
+---
+
+## Stage 8 — Final Business Rule Update: Full Manager Authority per Cinema (`2026-12-01`)
+
+- **Status:** `PASS`
+- **Definitive Policy Implemented:**
+  1. **Full Manager Operational Authority per Cinema (`CinemaRefundAuthorityService`):** Active assigned `MANAGER` (`role=MANAGER`, `cinemaId=cinemaId`, `accountStatus=ACTIVE`) owns the complete refund & PayOS payout workflow for their assigned Cinema(s): verification, incident creation/management, requesting customer info, business approval/rejection, resolving Customer appeals, executing/rejecting/holding/retrying PayOS Payouts, reconciling `PROCESSING`/`UNKNOWN` transactions, viewing payout history, and audit logs. Cross-cinema Manager access remains strictly blocked (`403 CROSS_CINEMA_OPERATION_FORBIDDEN`).
+  2. **Removal of the 4 Old Internal Approval Limits:** Removed `500,000 VND / refund`, `2,000,000 VND / Manager / day`, `5,000,000 VND / Cinema / day`, and `10,000,000 VND / Incident` from blocking Manager approvals and payouts (`app.refund.internal-approval-limits-enabled=false` in `application.properties`; `RefundLimitService.reserveOnApproval` and `revalidateAndRolloverBeforePayout` short-circuit when disabled; removed Admin Limit Override & Escalation UI blockers). Preserved all real financial safeguards: actual settled payment cap (`PAYOUT_CAP_EXCEEDED`), verified PayOS source wallet balance (`409 INSUFFICIENT_PAYOUT_BALANCE`), verified `SENDER_PAYS`/`NO_FEE` 100% customer receipt policy, idempotency keys, `active_request_lock`, `PROCESSING`/`UNKNOWN` reconciliation, no auto-payout on approval/appeal acceptance.
+  3. **Admin as Replacement Operator ONLY:** Admin retains system-wide read/monitoring/audit/configuration visibility (`GET /api/admin/refunds/cinema-authority-overview`, `/api/admin/refunds`, `/api/admin/payouts`, `/api/admin/payouts/live-control/**`). Direct operational takeover (refund review/approval, appeal decision, PayOS payout execution/rejection/hold/retry/confirm-failed) is **blocked (`403 MANAGER_OWNS_CINEMA_OPERATIONS`)** when an active assigned Manager exists, and **permitted + durably audited (`ADMIN_REPLACEMENT_OPERATOR_ACTION`, `reason=NO_ACTIVE_ASSIGNED_MANAGER`)** ONLY when the target Cinema has no active assigned Manager.
+- **UI Updates (`manager/dashboard.html`, `admin/refunds.html`, `refund-ops.js`):**
+  - Manager Dashboard now includes *Chờ chi PayOS* payout queue tab, *Lịch sử chi tiền & Đối soát* tab, PayOS balance check, payout confirmation modal with real-money warning & source wallet balance, and zero Admin-approval/escalation clutter.
+  - Admin Refunds page displays `#adminCinemaAuthorityBanner` (`MONITORING_ONLY` vs `REPLACEMENT_OPERATOR` per Cinema) and disables direct write actions when viewing Cinemas with active assigned Managers.
+- **10 Acceptance Criteria Verification (`ManagerFullAuthorityAndAdminReplacementIntegrationTest`, `RefundRejectionAppealNotificationIntegrationTest`, `LivePayoutControlAuthorizationTest`, `LivePayoutGateAndWorkflowTest` — Mocked PayOS Transport ONLY, Zero Real Payouts):**
+  - `[PASS]` 1. Manager approves refund (`12,000,000 VND`) exceeding all 4 former limits (`500k` / `2M` / `5M` / `10M`).
+  - `[PASS]` 2. Manager executes eligible PayOS payout without Admin approval.
+  - `[PASS]` 3. Manager cross-cinema access/operation/appeal/payout strictly blocked (`403 CROSS_CINEMA_OPERATION_FORBIDDEN`).
+  - `[PASS]` 4. Admin takes over refund decision, appeal decision, and PayOS payout execution for Cinema with NO active Manager.
+  - `[PASS]` 5. Admin replacement actions persist durable `ADMIN_REPLACEMENT_OPERATOR_ACTION` audit records.
+  - `[PASS]` 6. Admin blocked from operational takeover (`403 MANAGER_OWNS_CINEMA_OPERATIONS`) when active Manager exists, with dynamic assignment re-evaluation (preserving existing payouts).
+  - `[PASS]` 7. Settled payment cap (`PAYOUT_CAP_EXCEEDED`) and insufficient PayOS source wallet balance (`409 INSUFFICIENT_PAYOUT_BALANCE`, zero tx created) still block payouts.
+  - `[PASS]` 8. Duplicate payout prevention (`active_request_lock` / idempotency) prevents duplicate PayOS transactions.
+  - `[PASS]` 9. `UNKNOWN` / timeout payout reconciliation reconciles the original `referenceId` to `SUCCEEDED` without creating a second payout.
+  - `[PASS]` 10. Appeal, notification, voucher, and live-payout gate tests pass alongside new rules.
+- **Executed Commands & Actual Counts:**
+  - `mvn -o test "-Dtest=ManagerFullAuthorityAndAdminReplacementIntegrationTest,RefundRejectionAppealNotificationIntegrationTest,LivePayoutControlAuthorizationTest,LivePayoutGateAndWorkflowTest,PayOsPayoutSignatureAndBankSecurityTest,PurchaseSnapshotServiceTest"` -> **40/40 PASS** (`0` failures, `0` errors).
+  - `node --test tests/frontend/manager-full-authority.test.mjs tests/frontend/customer-refund-navigation.test.mjs tests/frontend/notifications-appeal-ui.test.mjs tests/frontend/refund-ui.test.mjs tests/frontend/stage4-refund-ui.test.mjs tests/frontend/live-payout.test.mjs` -> **29/29 PASS** (`0` failures). Note: `tests/frontend/stage4-refund-ui.test.mjs` updated on 2 legacy assertions where Stage 4 previously asserted the now-removed 500k cap wording and `adminLimitOverrideApproved` checkbox.
+  - Note on legacy pre-policy tests (`Stage1VoucherCalculationAndDeadlineTest`, `Stage3PayOsPayoutAdapterAndFeePolicyTest`): previously authored Stage 1/3 tests asserting the superseded `ADMIN_DEADLINE_EXCEPTION_ONLY` / Admin-direct-payout-on-managed-cinema rules now receive `403 MANAGER_OWNS_CINEMA_OPERATIONS` as required by the Final Business Rule Update.
+
+
+---
+
+## Stage 9 — Final Refund UI, Navigation & Button Behavior Specification (`2026-12-01`)
+
+- **Status:** `PASS`
+- **Customer Module UI & Backend (`templates/customer/refunds.html`, `refund-detail.html`, `appeal-detail.html`, `customer-refunds.js`, `CustomerRefundPageController`, `PublicRefundApiController`, `UserNotificationService`):**
+  - **My Refund Requests (`/my-refunds`):** 8-column table (*Mã hoàn tiền*, *Mã đặt vé*, *Phim*, *Ngày yêu cầu*, *Số tiền yêu cầu*, *Trạng thái*, *Cập nhật lần cuối*, *Thao tác*), Status/Date-range/Search filters, zero internal DB IDs.
+  - **Refund Detail (`/my-refunds/{requestCode}`):** Exact 9 ordered sections (`#custSec1Info` through `#custSec9Appeal`), `Bổ sung thông tin` + private evidence upload ONLY in `MORE_INFO_REQUIRED`, `Gửi khiếu nại` ONLY when `REJECTED` & `!appealWindowExpired` & no open appeal, `Xem khiếu nại` -> `/my-refunds/appeals/{appealCode}`, `Rút yêu cầu` (`POST /api/refunds/public/my-refunds/{code}/withdraw`) ONLY while `withdrawable == true`, `Xem đơn đặt vé` -> `/booking/detail/{bookingId}` (or `/booking/history`), zero `internalNote` / secrets / raw JSON.
+  - **Appeal Detail (`/my-refunds/appeals/{appealCode}`):** Dedicated customer appeal view backed by `GET /api/refunds/public/my-appeals/{appealCode}` with ownership check (`403` cross-customer) and `internalNote` redaction.
+  - **Payout Completion Notification:** `UserNotificationService.notifyPayoutSucceeded` wired in `PayOsPayoutService` on terminal `SUCCEEDED` payout.
+- **Manager & Admin UI & Explicit Takeover (`templates/manager/dashboard.html`, `templates/admin/refunds.html`, `refund-ops.js`, `CinemaRefundAuthorityService`, `RefundService`, `RefundRequestRepository`):**
+  - **Manager Dashboard:** 7 overview counters (`GET /api/manager/refunds/overview`), 9-column refund table with Status/Date/`itemCategory` (`TICKET`/`FOOD`/`COMBO`)/`hasIncident`/Search filters, 6-column appeals table, 8-section grouped refund detail (`opsRefSec1Summary`..`opsRefSec8Actions`), 7-section appeal detail, strict state-contextual operational buttons (`Start Verification`, `Mark Verified`, `Approve Refund` without auto-payout, `Request Info`, `Create/View Incident`, `Reject`, `Execute Payout` modal with all 11 fields + `#confirmExplicitHumanCheck`, `Hold Reverify`, `Reconcile Payout`, `Confirm Failed` ONLY on `UNKNOWN`/`MANUAL_RECONCILE_REQUIRED`), and `Retry Payout`.
+  - **Admin System Console (`/admin/refunds`):** 9 KPI overview counters (`GET /api/admin/refunds/overview`) + per-Cinema authority/financial reports table, Replacement-Operation Queue tab (`GET /api/admin/refunds/replacement-queue`), 9-column All Refund Requests table showing operational owner, **ZERO** operational mutation buttons (`Approve`/`Reject`/`Verify`/`Resolve Appeal`/`Execute Payout`) when an active Manager is assigned (`MONITORING_ONLY`), and mandatory explicit **`Tiếp quản vận hành hoàn tiền`** (`POST /api/admin/refunds/{id}/take-over` -> `ADMIN_TAKEOVER_CONFIRMED`, blocked `409 ADMIN_TAKEOVER_REQUIRED` beforehand) when a Cinema has no active assigned Manager.
+- **Final Verification Commands & Actual Results:**
+  - **Backend Clean Test Suite:** `mvn -o clean test "-Dtest=FinalRefundUserJourneysIntegrationTest,ManagerFullAuthorityAndAdminReplacementIntegrationTest,RefundRejectionAppealNotificationIntegrationTest,RefundWorkflowHardeningIntegrationTest,PayOsPayoutLiveExecutionIntegrationTest,LivePayoutControlAuthorizationTest,LivePayoutGateAndWorkflowTest,PayOsPayoutSignatureAndBankSecurityTest,PurchaseSnapshotServiceTest"` -> **45/45 PASS** (`0` failures, `0` errors, `BUILD SUCCESS`, mocked PayOS transport only).
+  - **Frontend Test Suite:** `node --test tests/frontend/final-refund-ui-spec.test.mjs tests/frontend/manager-full-authority.test.mjs tests/frontend/customer-refund-navigation.test.mjs tests/frontend/notifications-appeal-ui.test.mjs tests/frontend/stage4-refund-ui.test.mjs tests/frontend/refund-ui.test.mjs tests/frontend/live-payout.test.mjs` -> **33/33 PASS** (`0` failures).
+
+---
+
+## Stage 10 — Complete Admin Manager Governance & Cinema Assignment System (`2026-12-01`)
+
+- **Status:** `PASS`
+- **Database Schema (`database/migration_v9_manager_governance_and_anomalies.sql` & `rollback_v9_manager_governance_and_anomalies.sql`):**
+  - Added `manager_cinema_assignments` (lifecycle `ACTIVE`/`ENDED`/`REVOKED` with unique `active_pair_lock`), `manager_handovers` (`handover_code`, 9-category workload snapshot, preserved `in_flight_payout_refs_json`), `operational_anomaly_alerts` (`alert_code`, `dedup_key`, `OPEN`/`ACKNOWLEDGED`/`RESOLVED`/`DISMISSED`), and `users.last_login_at` (updated on login via `SecurityConfig.authenticationSuccessHandler`). Backfilled active Managers onto `manager_cinema_assignments` without data loss on `box_cinema` and `box_cinema_test`.
+- **Backend Architecture (`AdminManagerApiController`, `AdminManagerPageController`, `ManagerGovernanceService`, `OperationalAnomalyService`, `CinemaRefundAuthorityService`, `AdminAccountService`, `UserNotificationService`, `RefundEmailService`):**
+  - Enforced `@PreAuthorize("hasRole('ADMIN')")` across `/admin/managers/**`, `/admin/manager-assignments`, `/admin/replacement-operations`, `/admin/manager-monitoring`, `/admin/anomaly-alerts`, and `/api/admin/managers/**`.
+  - Updated `CinemaRefundAuthorityService`: logs `UNAUTHORIZED_ACCESS_ATTEMPT` alerts in `REQUIRES_NEW` transaction on `403` cross-cinema / managed-cinema overrides without revoking legitimate authority; automatically supersedes prior `ADMIN_TAKEOVER_CONFIRMED` audits whenever a Manager is subsequently assigned/returned to a Cinema.
+  - Kept `AdminAccountService` synchronized with `manager_cinema_assignments`.
+- **Admin Governance UI (`templates/admin/managers.html`, `manager-profile.html`, `fragments/admin-shell.html`, `static/js/modules/admin-managers.js`):**
+  - Reused BOX Cinema dark Bootstrap 5 `admin-shell` styling; zero `innerHTML`/`outerHTML`/`insertAdjacentHTML` in JS (`textContent` + DOM creation only).
+  - Delivered 8 KPI summary cards, 11-column filterable/paginated Manager Directory, 5-section Manager Profile (`account`, `assignments`, `performance`, `financial`, `auditAndAlerts`), Cinema Assignment & Handover Matrix with live 9-category Handover Impact Preview, Replacement Operations with Cinema-level `Take Over Operations`, Manager Activity Monitoring with clickable drill-down tables, and Signal-Only Anomaly Alerts with Scan & Resolve modals.
+- **19 Acceptance Criteria Verification (`AdminManagerGovernanceIntegrationTest` + Regression Suite — Mocked PayOS Transport ONLY):**
+  - `[PASS]` 1. Admin creates Manager account with durable `MANAGER_CREATED` audit.
+  - `[PASS]` 2. Admin assigns Manager to Cinema with `manager_cinema_assignments`, `manager_handovers`, notification & deduplicated email.
+  - `[PASS]` 3. Newly assigned Manager approves 12,000,000 VND refund (> former 500k/2M/5M/10M limits) and executes mocked PayOS payout independently.
+  - `[PASS]` 4. Non-admin (`CUSTOMER`, `MANAGER`) blocked (`403`) on `/api/admin/managers/**` and `/admin/managers`.
+  - `[PASS]` 5. Cross-cinema Manager blocked (`403 CROSS_CINEMA_OPERATION_FORBIDDEN`) and persists `UNAUTHORIZED_ACCESS_ATTEMPT` anomaly without revoking own Cinema authority.
+  - `[PASS]` 6. Admin retains Monitoring access on managed Cinemas and is blocked (`403 MANAGER_OWNS_CINEMA_OPERATIONS`) from direct mutation.
+  - `[PASS]` 7. Handover preview accurately reports 9 workload groups and `preservedPayoutReferences` before execution.
+  - `[PASS]` 8. Change Manager handover transfers Cinema atomically, invalidates outgoing Manager sessions, and preserves prior audit records.
+  - `[PASS]` 9. Incoming Manager reconciles handed-over `UNKNOWN_OUTCOME` PayOS payout to `SUCCEEDED` on the exact original `referenceId` (`postCount == 1`, zero duplicates).
+  - `[PASS]` 10. Outgoing Manager loses Cinema access immediately (`401`/`403`) and receives notification & deduplicated handover email (`email_outbox`).
+  - `[PASS]` 11. Managerless Cinemas surface in Replacement Operations requiring explicit `409 ADMIN_TAKEOVER_REQUIRED` prior to mutation.
+  - `[PASS]` 12. Cinema-level `POST /api/admin/managers/replacement-cinemas/{id}/take-over` records `ADMIN_TAKEOVER_CONFIRMED` & handover and unlocks Admin workflow.
+  - `[PASS]` 13. Returning a Manager to a Cinema supersedes earlier `ADMIN_TAKEOVER_CONFIRMED` if that Manager is later suspended (`adminTakeoverActive=false`).
+  - `[PASS]` 14. Suspend Manager invalidates sessions, closes active assignment, and enters Cinema into Replacement queue (`cinemaEnteredReplacement=true`).
+  - `[PASS]` 15. Reactivate Manager clears stale `cinema_id` (`clearedStaleAssignment=true`) if Cinema already gained another active Manager.
+  - `[PASS]` 16. 8-card Summary & 11-column filterable Manager Directory APIs return live aggregated state.
+  - `[PASS]` 17. 5-section Manager Profile (`GET /api/admin/managers/{id}`) exposes Account, Assignments, Performance, Financial, and Audit/Alerts.
+  - `[PASS]` 18. Manager Activity Monitoring supports Manager/Cinema/Date/State filters and returns clickable drill-down records.
+  - `[PASS]` 19. Anomaly Scan & Resolve operates signal-only without auto-revoking authority, restoring legacy limits, or auto-paying refunds.
+- **Executed Commands & Actual Verification Counts:**
+  - **Backend Regression Suite (`mvn -o clean test`):** `AdminManagerGovernanceIntegrationTest`, `FinalRefundUserJourneysIntegrationTest`, `ManagerFullAuthorityAndAdminReplacementIntegrationTest`, `RefundRejectionAppealNotificationIntegrationTest`, `LivePayoutControlAuthorizationTest`, `LivePayoutGateAndWorkflowTest`, `PayOsPayoutSignatureAndBankSecurityTest`, `PurchaseSnapshotServiceTest` -> **50/50 PASS** (`0` failures, `0` errors, `0` skipped, `BUILD SUCCESS`).
+  - **Frontend Regression Suite (`node --test`):** `admin-manager-governance-ui.test.mjs`, `final-refund-ui-spec.test.mjs`, `manager-full-authority.test.mjs`, `customer-refund-navigation.test.mjs`, `notifications-appeal-ui.test.mjs`, `stage4-refund-ui.test.mjs`, `refund-ui.test.mjs`, `live-payout.test.mjs` -> **36/36 PASS** (`0` failures, `0` cancelled, `0` skipped).
+
+---
+
+## Stage 11 — Master Specification Completion (Voucher Timing, F&B Compensation, Staff Accountability & Immutable Ledger) (`2026-12-01`)
+
+- **Status:** `PASS`
+- **Database `migration_v10` (+ `rollback_v10`):**
+  - Applied idempotently to both `box_cinema_test` (`MIGRATE_TEST_EXIT=0`) and `box_cinema` (`MIGRATE_PROD_EXIT=0`) after `mysqldump` backups (`DUMP_EXIT=0,0`).
+  - Added `fnb_compensation_cases`, `refund_financial_ledger` (unique `entry_code` & `idempotency_key`), `fnb_policy_configs` (`FNB_COMPLAINT_WINDOW_HOURS=24`), and extended `incident_reports` (19 accountability/snapshot columns) and `staff_error_logs` (4 employee snapshot/cost columns).
+- **Key Master Capabilities Completed:**
+  1. **Deferred Voucher Restoration (Section 4.5):** `RefundService.reviewRefundRequest` defers recovery voucher generation when cash payout > 0 (`voucherStatus=PENDING`, enforced by `409 CASH_PAYOUT_NOT_COMPLETED` in `VoucherRecoveryService`); `PayOsPayoutService` triggers `VoucherRecoveryService.generateRecoveryVoucher` automatically in `REQUIRES_NEW` ONLY after terminal `SUCCEEDED` payout, preserving original `applicableScope` & cinema and sending `VOUCHER_RESTORED` notifications.
+  2. **F&B Paid-But-Unavailable & Compensation (`FnbCompensationService`):** Mandatory refund enforcement (`409 MANDATORY_REFUND_UNAVAILABLE_ITEM` blocking denial), voluntary Customer substitute Offer + Accept/Decline API (`/api/refunds/public/fnb-compensation/{caseId}/decision`, blocking forced replacement `409 SUBSTITUTE_ACCEPTANCE_REQUIRED`), `FNB_UNAVAILABLE_IMMEDIATE` deadline bypass past ticket show-end, Wrong/Missing/Faulty (+ auto-Incident on `foodSafetyAlert=true`), Combo component pricing & missing-pricing flag, duplicate compensation block (`409 DUPLICATE_COMPENSATION_FORBIDDEN`), Admin configurable window (`GET/PUT /api/admin/refunds/fnb-policy`).
+  3. **Staff Error & Incident Accountability (`IncidentService`):** 6 `causeClassification`s, Section 7.5 conclusions (`UNCONFIRMED`, `INSUFFICIENT_EVIDENCE`, `VERIFIED`, `RESOLVED`, `CLOSED`), Staff explanation request/submit flow (`/request-explanation`, `/explanation`), `403` Staff restriction, Conflict-of-Interest guard (`403 CONFLICT_OF_INTEREST_FORBIDDEN` + `CONFLICT_OF_INTEREST_REROUTED` audit), non-blocking Customer remedy when HR is `OPEN`.
+  4. **Immutable Append-Only Financial Ledger (`RefundFinancialLedgerService`):** Idempotent ledger persistence and `/api/manager/refunds/ledger` + `/api/admin/refunds/ledger` + preserved dark Bootstrap 5 Customer/Manager/Admin UIs (`fnb-ledger-ops.js`, zero `innerHTML`).
+- **Final Verification Commands & Actual Observed Counts:**
+  - **Backend Clean 16-Class Multi-Module Suite (`mvn -o clean test`):** **79/79 PASS** (`0` failures, `0` errors, `0` skipped, `BUILD SUCCESS`).
+  - **Frontend 9-Suite UI Run (`node --test`):** **39/39 PASS** (`0` failures, `0` skipped).
+  - **All 5 Final Acceptance Docs (`01`–`05`) + `_progress.md`:** Updated and reconciled cleanly.
+
+---
+
+## Stage 12 — Mass Incident, Showtime Cancellation & Bulk Refund Workflow (`2026-12-01`)
+
+- **Status:** `PASS`
+- **Database `migration_v11` (+ `rollback_v11`):**
+  - Pre-v11 backups taken via `mysqldump` for both `box_cinema` and `box_cinema_test`.
+  - Applied idempotently to both `box_cinema_test` (`MIGRATE_TEST_EXIT=0`) and `box_cinema` (`MIGRATE_PROD_EXIT=0`).
+  - Added `incident_affected_showtimes` (`uq_incident_affected_showtime`) and `incident_affected_bookings` (`uq_incident_affected_booking`); extended `incident_reports` (9 screening-cancellation lifecycle/timing/explanation/waste columns) and `email_outbox` (`incident_id`, `template_version`, `last_attempt_at`).
+- **Backend Architecture (`ScreeningCancellationService`, `ManagerMassIncidentApiController`, `AdminMassIncidentApiController`, `ManagerPageController`, `RefundEmailService`, `UserNotificationService`, `EmailOutboxWorkerService`):**
+  - Reuses existing Refund, Voucher (`PurchaseSnapshotService`, `VoucherRecoveryService`), F&B (`BookingFoodItem`, `FoodFulfillment`), Outbox (`EmailOutbox`), Notification (`UserNotification`), Ledger (`RefundFinancialLedgerService`), Authority (`CinemaRefundAuthorityService`), and Controlled PayOS Batch Payout (`RefundService.previewBatchPayout`, `RefundService.executeBatchPayout`) infrastructure with zero duplicate refund subsystems.
+  - Individualized Vietnamese notice template `[BOX CINEMA] THÔNG BÁO HỦY SUẤT CHIẾU – HƯỚNG DẪN HOÀN TIỀN VÉ VÀ ĐỒ ĂN` (`dedup_key = SHOWTIME_CANCEL_NOTICE:{incidentId}:{bookingId}`), recording `notice_minutes_before_showtime` and ensuring email/notification failures never block Incident confirmation and failed emails can be safely retried without duplicating `SENT` rows.
+  - Idempotent per-booking refund generation serialized under `incident_reports` row lock (`findByIdForUpdate` + `Isolation.READ_COMMITTED` + `uq_incident_affected_booking`), preserving existing active/completed cases and excluding unpaid/unrelated bookings and Case C (`PICKED_UP`/`DELIVERED`) F&B items while cancelling unprepared (Case A) and prepared-not-delivered (Case B, recording internal waste cost) F&B fulfillments.
+  - Independent `PROPAGATION_REQUIRES_NEW` Bulk Approval skipping invalid items without rolling back valid ones, controlled per-request Bulk Payout preserving `UNKNOWN` non-resubmission and deferred post-`SUCCEEDED` voucher restoration, and sanitized RFC-4180 CSV export.
+- **Manager & Admin UI (`templates/manager/screening-cancellation.html`, `templates/manager/bulk-refunds.html`, `templates/manager/dashboard.html`, `static/js/modules/mass-incident-bulk.js`):**
+  - Preserved BOX Cinema dark Bootstrap 5 styling with zero `innerHTML`/`outerHTML`/`insertAdjacentHTML`: multi-showtime selection, live Impact Preview, 7-tab Incident Monitoring Dashboard, 8-filter / 10-column Bulk Processing console, Bulk Approve, Retry Failed Emails, Controlled Batch Payout preview/confirm modal, and CSV export.
+- **Verified Results After Final Edit:**
+  - **Backend Clean 17-Class Multi-Module Suite (`mvn -o clean test`, mocked PayOS transport ONLY):** **`Tests run: 83, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`, `02:18 min` — Stage 12 `MassIncidentShowtimeCancellationIntegrationTest` covering scenarios 1–27 + all 16 Stage 11–Platform classes).
+  - **Frontend 10-Suite UI Run (`node --test`):** **`40/40 PASS`** (`0 failures, 0 cancelled, 0 skipped`).
+
+---
+
+## Final Master Acceptance Audit (`2026-12-01`)
+
+- **Gap Closure Edits Applied & Verified:**
+  1. Added inline Customer bank-account confirmation form `#custBankConfirmForm` on `templates/customer/refund-detail.html` + `static/js/modules/customer-refunds.js` (`PUT /api/refunds/public/{requestCode}/bank-account`, visible strictly when `bankAccountEditable === true`) so Customers notified of auto-generated `SHOWTIME_CANCELLED` refunds can supply/confirm payout bank details without submitting duplicate requests.
+  2. Added direct links to `/manager/incidents/screening-cancellation` and `/manager/refunds/bulk` on `templates/admin/refunds.html` alongside global monitoring controls.
+  3. Extended `tests/frontend/mass-incident-bulk-ui.test.mjs` and verified zero HTML injection sinks in `customer-refunds.js` & `mass-incident-bulk.js`.
+- **Verified Post-Edit Test Runs:**
+  - Frontend 10-suite run (`node --test`): **`40/40 PASS`**, `0` failures.
+  - Targeted backend run (`FinalRefundUserJourneysIntegrationTest` + `MassIncidentShowtimeCancellationIntegrationTest`): **`9/9 PASS`**, `0` failures.
+  - Full 17-class clean backend regression suite (`mvn -o clean test`): **`83/83 PASS`**, `0` failures (`0` errors, `0` skipped).
+- **Updated Acceptance Docs:** `01-current-state-discovery.md` (19-feature Gap Matrix), `04-live-test-guide.md` (Stage 8–12 authority, bulk payout & live config), `05-final-acceptance-report.md` (45-scenario `A`–`AS` & 24-condition handover matrices).
+- **Live Server Verification (`mvn -o spring-boot:run` on `http://localhost:8080`):**
+  - `Started BoxCinemaApplication in 14.525 seconds` (`DataInitializer` disabled, connected to `box_cinema`).
+  - Live route probe: `/`, `/contact`, `/api/refunds/public/banks` -> `200 OK`; `/my-refunds`, `/manager/refunds`, `/manager/incidents/screening-cancellation`, `/manager/refunds/bulk`, `/admin/refunds`, `/admin/managers` -> `302 -> /login` (unauthenticated RBAC active).
+
+---
+
+## Stage 13 — Complete Refund UI/UX Redesign, Modal System & Section 10 Financial Fix (`2026-12-02`)
+
+- **Status:** `PASS`
+- **Database Schema:** No schema migration required; existing schema reused cleanly (`PayOsPayoutTransaction`, `RefundRequest`, `EmailOutbox`).
+- **Section 10 Financial Calculation Audit & Fix (`39,000 VND` on `Booking #69` / `RFD-20261201-7208`):**
+  - Audited live DB (`box_cinema`): verified `RFD-20261201-7208` (`39,000 VND`, `SUCCEEDED`) and `payos_payout_transactions` (`id = 52`, `A1..A6` failed attempts, 1 succeeded ledger entry) — zero duplicate payouts.
+  - Fixed `PayOsPayoutTransactionRepository` (`sumSucceededAmountByBookingIdExcludingRequest`, `sumInFlightAmountByBookingIdExcludingRequest`) and `PayoutEligibilityService` (`BookingFinancialSummary`, `computeBookingFinancialSummary`) so current requests do not double-count themselves into `previouslyRefundedCashVnd`.
+- **UI/UX Redesign, Modals & Dedicated Detail Pages:**
+  - Extended `static/css/refund-ui.css` dark theme tokens and added DOM-safe `static/js/modules/refund-modals.js` (9 reusable modals: Customer Profile, Booking Details, Financial Breakdown, Evidence Image/PDF Viewer, Approve, Reject, Request More Info, Payout Result, Activity History).
+  - Built dedicated 9-section detail pages `/admin/refunds/{id}` and `/manager/refunds/{id}` (`refund-detail-page.js`, `admin/refund-detail.html`, `manager/refund-detail.html`) backed by new `/customer-profile`, `/booking-details`, `/activity`, and `/export.csv` endpoints on `AdminRefundApiController` / `ManagerRefundApiController` with RBAC + cinema isolation.
+  - Added PDF evidence scanning/serving (`EvidenceMalwareScanner`, `EvidenceStorageService`, `RefundEvidenceApiController`), advanced search/sort/method/appeal filters (`RefundRequestRepository.searchRefundRequestsAdvanced`), and consistent Customer/Manager/Incident/Bulk badge & layout integration.
+- **Verified Results (`07-ui-redesign-and-financial-audit.md`):**
+  - Frontend 11 suites (`node --test`): **`43/43 PASS`** (`0` failures, `0` skipped).
+  - Core Backend Integration (`RefundFinancialCalculationAndModalApiTest`, `MassIncidentShowtimeCancellationIntegrationTest`, `FinalRefundUserJourneysIntegrationTest`): **`12/12 PASS`** (`0` failures, `0` errors, `0` skipped).

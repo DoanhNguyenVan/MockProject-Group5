@@ -17,6 +17,12 @@ public class IncidentCreateRequestDto {
     private Integer affectedQuantity;
     private Long staffErrorUserId;
     private LocalDateTime customerNotifiedAt;
+    private String causeClassification;
+    private String affectedProductLabel;
+    private String shiftInfo;
+    private String posTransactionRef;
+    private String witnessInfo;
+    private String missingEvidenceNotes;
 
     public Long getCinemaId() { return cinemaId; }
     public void setCinemaId(Long cinemaId) { this.cinemaId = cinemaId; }
@@ -46,4 +52,16 @@ public class IncidentCreateRequestDto {
     public void setStaffErrorUserId(Long staffErrorUserId) { this.staffErrorUserId = staffErrorUserId; }
     public LocalDateTime getCustomerNotifiedAt() { return customerNotifiedAt; }
     public void setCustomerNotifiedAt(LocalDateTime customerNotifiedAt) { this.customerNotifiedAt = customerNotifiedAt; }
+    public String getCauseClassification() { return causeClassification; }
+    public void setCauseClassification(String causeClassification) { this.causeClassification = causeClassification; }
+    public String getAffectedProductLabel() { return affectedProductLabel; }
+    public void setAffectedProductLabel(String affectedProductLabel) { this.affectedProductLabel = affectedProductLabel; }
+    public String getShiftInfo() { return shiftInfo; }
+    public void setShiftInfo(String shiftInfo) { this.shiftInfo = shiftInfo; }
+    public String getPosTransactionRef() { return posTransactionRef; }
+    public void setPosTransactionRef(String posTransactionRef) { this.posTransactionRef = posTransactionRef; }
+    public String getWitnessInfo() { return witnessInfo; }
+    public void setWitnessInfo(String witnessInfo) { this.witnessInfo = witnessInfo; }
+    public String getMissingEvidenceNotes() { return missingEvidenceNotes; }
+    public void setMissingEvidenceNotes(String missingEvidenceNotes) { this.missingEvidenceNotes = missingEvidenceNotes; }
 }

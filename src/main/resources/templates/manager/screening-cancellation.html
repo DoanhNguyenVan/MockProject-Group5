@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="_csrf" th:content="${_csrf != null ? _csrf.token : ''}" content="">
+  <meta name="_csrf_header" th:content="${_csrf != null ? _csrf.headerName : 'X-CSRF-TOKEN'}" content="X-CSRF-TOKEN">
+  <title>Screening Cancellation &amp; Mass Incidents | BOX Cinema</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="/css/main.css?v=20261113c" th:href="@{/css/main.css(v='20261113c')}">
+  <link rel="stylesheet" href="/css/refund-ui.css?v=1.0" th:href="@{/css/refund-ui.css(v='1.0')}">
+  <style>
+    body { background-color: var(--box-bg-primary); color: var(--box-text-primary); }
+    .mgr-wrap { max-width: 1320px; margin: 28px auto; padding: 0 16px; }
+    .mgr-card { background: var(--box-bg-card); border: 1px solid var(--box-border-color); border-radius: 12px; padding: 20px; margin-bottom: 18px; }
+  </style>
+</head>
+<body>
+  <header th:replace="~{fragments/navbar :: navbar}"></header>
+  <main class="mgr-wrap" id="massIncidentRoot" data-page-mode="screening-cancellation">
+    <nav aria-label="breadcrumb" class="mb-2">
+      <ol class="breadcrumb small mb-0">
+        <li class="breadcrumb-item"><a href="/manager/refunds" class="text-secondary text-decoration-none">Cinema Operations</a></li>
+        <li class="breadcrumb-item"><a href="/manager/incidents" class="text-secondary text-decoration-none">Incident Management</a></li>
+        <li class="breadcrumb-item active text-light" aria-current="page">Screening Cancellation</li>
+      </ol>
+    </nav>
+
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+      <div>
+        <h1 class="h3 fw-bold text-white mb-1">Screening Cancellation Incident &amp; Mass Refund</h1>
+        <p class="text-secondary small mb-0">Select affected showtimes at assigned cinemas, preview impact, confirm cancellation, dispatch personalized notices, and monitor refund progress.</p>
+      </div>
+      <div class="d-flex gap-2 flex-wrap">
+        <a href="/manager/refunds" class="btn btn-sm btn-box-outline">Back to Refund Workspace</a>
+        <a href="/manager/refunds/bulk" class="btn btn-sm btn-warning fw-semibold">Open Bulk Processing</a>
+      </div>
+    </div>
+
+    <!-- Section 1: Create Screening Cancellation Incident + Multi-Showtime Selection -->
+    <div class="mgr-card border-danger">
+      <h2 class="h5 text-white fw-semibold mb-3">Create &amp; Confirm Screening Cancellation Incident</h2>
+      <div class="row g-2 mb-3">
+        <div class="col-md-3">
+          <label for="scIncidentType" class="form-label small text-secondary">Incident Type</label>
+          <select id="scIncidentType" class="form-select form-select-sm form-select-dark">
+            <option value="SHOWTIME_CANCELLED">SHOWTIME_CANCELLED (Screening Cancelled)</option>
+            <option value="UNABLE_TO_SCREEN">UNABLE_TO_SCREEN (Unable to Screen Movie)</option>
+          </select>
+        </div>
+        <div class="col-md-3">
+          <label for="scCinemaId" class="form-label small text-secondary">Cinema ID</label>
+          <input id="scCinemaId" type="number" class="form-control form-control-sm form-control-dark" placeholder="Enter or auto-fill Cinema ID">
+        </div>
+        <div class="col-md-3">
+          <label for="scCause" class="form-label small text-secondary">Root Cause</label>
+          <select id="scCause" class="form-select form-select-sm form-select-dark">
+            <option value="PROJECTOR_FAILURE">Projector Failure</option>
+            <option value="SOUND_SYSTEM_FAILURE">Sound System Failure</option>
+            <option value="ELECTRICAL_OUTAGE">Electrical Outage</option>
+            <option value="ROOM_OPERATIONAL_ISSUE">Screening Room Issue</option>
+            <option value="FILM_DELIVERY_FAILURE">Film Delivery / File Failure</option>
+            <option value="SCHEDULING_ERROR">Scheduling Error</option>
+            <option value="OTHER_VERIFIED_CAUSE">Other Verified Operational Cause</option>
+          </select>
+        </div>
+        <div class="col-md-3">
+          <label for="scDepartment" class="form-label small text-secondary">Responsible Department</label>
+          <input id="scDepartment" type="text" class="form-control form-control-sm form-control-dark" value="Cinema Technical &amp; Operations">
+        </div>
+      </div>
+
+      <div class="row g-2 mb-3">
+        <div class="col-md-4">
+          <label for="scTitle" class="form-label small text-secondary">Incident Title</label>
+          <input id="scTitle" type="text" class="form-control form-control-sm form-control-dark" placeholder="e.g., Room 2 Projector Failure">
+        </div>
+        <div class="col-md-4">
+          <label for="scDiscoveredAt" class="form-label small text-secondary">Discovered At</label>
+          <input id="scDiscoveredAt" type="datetime-local" class="form-control form-control-sm form-control-dark">
+        </div>
+        <div class="col-md-4">
+          <label for="scEvidenceUrl" class="form-label small text-secondary">Internal Evidence (URL if any)</label>
+          <input id="scEvidenceUrl" type="text" class="form-control form-control-sm form-control-dark" placeholder="/api/refunds/public/evidence/...">
+        </div>
+      </div>
+
+      <div class="row g-2 mb-3">
+        <div class="col-md-6">
+          <label for="scCustomerExplanation" class="form-label small text-secondary">Customer-Facing Explanation (shown in emails &amp; notifications)</label>
+          <textarea id="scCustomerExplanation" rows="2" class="form-control form-control-sm form-control-dark" placeholder="A screening room technical issue prevented this showtime from taking place..."></textarea>
+        </div>
+        <div class="col-md-6">
+          <label for="scInternalNotes" class="form-label small text-secondary">Internal Notes (Manager/Admin only)</label>
+          <textarea id="scInternalNotes" rows="2" class="form-control form-control-sm form-control-dark" placeholder="Internal technical log details..."></textarea>
+        </div>
+      </div>
+
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <span class="small text-info fw-semibold">Select exact affected showtimes (unaffected showtimes for the same movie will not be cancelled):</span>
+        <button id="btnScLoadShowtimes" type="button" class="btn btn-sm btn-outline-info">Load Showtimes</button>
+      </div>
+      <div class="table-responsive mb-3" style="max-height:220px;overflow:auto;">
+        <table class="table table-dark table-sm align-middle mb-0">
+          <thead>
+            <tr>
+              <th style="width:38px;">Select</th>
+              <th>Showtime ID</th>
+              <th>Movie</th>
+              <th>Screen</th>
+              <th>Start Time</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="scShowtimesBody">
+            <tr><td colspan="6" class="text-secondary small">Click "Load Showtimes" to select showtimes to cancel.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="form-check mb-3">
+        <input id="scAutoGenerateRefunds" type="checkbox" class="form-check-input" checked>
+        <label for="scAutoGenerateRefunds" class="form-check-label small text-light">Automatically create refund cases for every paid booking upon incident confirmation</label>
+      </div>
+
+      <div class="d-flex gap-2 flex-wrap">
+        <button id="btnScPreviewImpact" type="button" class="btn btn-sm btn-outline-warning fw-semibold">Impact Preview</button>
+        <button id="btnScConfirmIncident" type="button" class="btn btn-sm btn-danger fw-semibold">Confirm Incident, Cancel Showtimes &amp; Notify Customers</button>
+      </div>
+      <div id="scFormMessage" class="alert py-2 small mt-3 d-none"></div>
+    </div>
+
+    <!-- Section 2: Impact Preview Card -->
+    <div id="scImpactPreviewCard" class="mgr-card border-warning d-none">
+      <h2 class="h6 text-warning fw-bold mb-2">Incident Impact Preview</h2>
+      <div id="scImpactMetricsRow" class="row g-2 mb-3"></div>
+      <div class="table-responsive">
+        <table class="table table-dark table-sm align-middle mb-0">
+          <thead>
+            <tr>
+              <th>Booking Code</th>
+              <th>Customer</th>
+              <th>Tickets</th>
+              <th>F&amp;B Case</th>
+              <th>Estimated Refund</th>
+              <th>Recovery Voucher</th>
+              <th>Internal Waste</th>
+              <th>Refund Case</th>
+            </tr>
+          </thead>
+          <tbody id="scImpactBookingsBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Section 3: Incident Monitoring Dashboard (Header KPIs + 7 Tabs) -->
+    <div class="mgr-card">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <h2 class="h5 text-white fw-semibold mb-0">Incident Monitoring Dashboard</h2>
+        <div class="d-flex gap-2 align-items-center flex-wrap">
+          <select id="scIncidentSelector" class="form-select form-select-sm form-select-dark" style="min-width:280px;">
+            <option value="">-- Select Screening Cancellation Incident --</option>
+          </select>
+          <button id="btnScRefreshDashboard" type="button" class="btn btn-sm btn-outline-info">Refresh Dashboard</button>
+          <button id="btnScGenerateMissingRefunds" type="button" class="btn btn-sm btn-outline-success">Generate Missing Refunds</button>
+          <button id="btnScRetryFailedEmails" type="button" class="btn btn-sm btn-outline-warning">Retry Failed Emails</button>
+        </div>
+      </div>
+
+      <div id="scKpiHeader" class="row g-2 mb-3"></div>
+
+      <ul class="nav nav-pills gap-2 mb-3" id="scDashboardTabs">
+        <li class="nav-item"><button class="btn btn-sm btn-box-primary sc-tab-btn active" data-bs-toggle="pill" data-bs-target="#scTabOverview" type="button">1. Incident Overview</button></li>
+        <li class="nav-item"><button class="btn btn-sm btn-outline-info sc-tab-btn" data-bs-toggle="pill" data-bs-target="#scTabBookings" type="button">2. Affected Customers &amp; Bookings</button></li>
+        <li class="nav-item"><button class="btn btn-sm btn-outline-info sc-tab-btn" data-bs-toggle="pill" data-bs-target="#scTabTickets" type="button">3. Ticket Refunds</button></li>
+        <li class="nav-item"><button class="btn btn-sm btn-outline-warning sc-tab-btn" data-bs-toggle="pill" data-bs-target="#scTabFnb" type="button">4. F&amp;B Refunds</button></li>
+        <li class="nav-item"><button class="btn btn-sm btn-outline-success sc-tab-btn" data-bs-toggle="pill" data-bs-target="#scTabEmails" type="button">5. Email &amp; Notification Delivery</button></li>
+        <li class="nav-item"><button class="btn btn-sm btn-outline-danger sc-tab-btn" data-bs-toggle="pill" data-bs-target="#scTabPayouts" type="button">6. Payout Results</button></li>
+        <li class="nav-item"><button class="btn btn-sm btn-outline-secondary sc-tab-btn" data-bs-toggle="pill" data-bs-target="#scTabAudit" type="button">7. Audit History</button></li>
+      </ul>
+
+      <div class="tab-content">
+        <div class="tab-pane fade show active" id="scTabOverview"><div id="scOverviewDetail" class="small text-light">Select an incident to view details.</div></div>
+        <div class="tab-pane fade" id="scTabBookings"><div class="table-responsive"><table class="table table-dark table-sm"><thead><tr><th>Booking</th><th>Customer</th><th>Tickets</th><th>F&amp;B Case</th><th>Estimated Total</th><th>Voucher</th><th>Refund Case</th></tr></thead><tbody id="scDashBookingsBody"></tbody></table></div></div>
+        <div class="tab-pane fade" id="scTabTickets"><div class="table-responsive"><table class="table table-dark table-sm"><thead><tr><th>Refund Ref</th><th>Booking</th><th>Customer</th><th>Cash</th><th>Voucher</th><th>Status</th><th>Payout</th></tr></thead><tbody id="scDashTicketsBody"></tbody></table></div></div>
+        <div class="tab-pane fade" id="scTabFnb"><div class="table-responsive"><table class="table table-dark table-sm"><thead><tr><th>Refund Ref</th><th>Booking</th><th>Customer</th><th>F&amp;B Cash</th><th>Voucher</th><th>Status</th><th>Payout</th></tr></thead><tbody id="scDashFnbBody"></tbody></table></div></div>
+        <div class="tab-pane fade" id="scTabEmails"><div class="table-responsive"><table class="table table-dark table-sm"><thead><tr><th>Booking</th><th>Recipient Email</th><th>Template</th><th>Status</th><th>Retries</th><th>Last Attempt</th><th>Error</th></tr></thead><tbody id="scDashEmailsBody"></tbody></table></div></div>
+        <div class="tab-pane fade" id="scTabPayouts"><div class="table-responsive"><table class="table table-dark table-sm"><thead><tr><th>Refund Ref</th><th>Booking</th><th>Cash Refund</th><th>Payout</th><th>PayOS ID</th><th>Recovery Voucher</th><th>Payout Error</th></tr></thead><tbody id="scDashPayoutsBody"></tbody></table></div></div>
+        <div class="tab-pane fade" id="scTabAudit"><div class="table-responsive"><table class="table table-dark table-sm"><thead><tr><th>Timestamp</th><th>Event</th><th>Role</th><th>Details</th></tr></thead><tbody id="scDashAuditBody"></tbody></table></div></div>
+      </div>
+    </div>
+  </main>
+  <footer th:replace="~{fragments/footer :: footer}"></footer>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script type="module" src="/js/modules/navbar.js?v=20261113a" th:src="@{/js/modules/navbar.js(v='20261113a')}"></script>
+  <script type="module" src="/js/modules/mass-incident-bulk.js?v=1.0" th:src="@{/js/modules/mass-incident-bulk.js(v='1.0')}"></script>
+</body>
+</html>

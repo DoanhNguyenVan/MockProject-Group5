@@ -6,6 +6,7 @@ import java.util.List;
 public class RefundReviewRequestDto {
     private String action; // DECIDE_ITEMS, REQUEST_MORE_INFO
     private String note;
+    private String internalNote;
     private Boolean deadlineExceptionApproved;
     private String deadlineExceptionReason;
     private Boolean limitOverrideApproved;
@@ -32,6 +33,8 @@ public class RefundReviewRequestDto {
     public void setAction(String action) { this.action = action; }
     public String getNote() { return note; }
     public void setNote(String note) { this.note = note; }
+    public String getInternalNote() { return internalNote; }
+    public void setInternalNote(String internalNote) { this.internalNote = internalNote; }
     public Boolean getDeadlineExceptionApproved() { return deadlineExceptionApproved; }
     public void setDeadlineExceptionApproved(Boolean deadlineExceptionApproved) { this.deadlineExceptionApproved = deadlineExceptionApproved; }
     public String getDeadlineExceptionReason() { return deadlineExceptionReason; }

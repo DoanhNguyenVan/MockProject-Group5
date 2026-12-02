@@ -8,6 +8,7 @@ import com.boxcinema.refund.dto.RefundLimitSummaryDto;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -63,6 +64,17 @@ public class RefundLimitService {
     private final JdbcTemplate jdbcTemplate;
 
     private volatile Clock clock = Clock.system(VN_ZONE);
+
+    @Value("${app.refund.internal-approval-limits-enabled:false}")
+    private boolean internalApprovalLimitsEnabled = false;
+
+    public boolean isInternalApprovalLimitsEnabled() {
+        return internalApprovalLimitsEnabled;
+    }
+
+    public void setInternalApprovalLimitsEnabled(boolean internalApprovalLimitsEnabled) {
+        this.internalApprovalLimitsEnabled = internalApprovalLimitsEnabled;
+    }
 
     @Autowired
     public RefundLimitService(RefundLimitConfigRepository configRepository,
@@ -230,6 +242,9 @@ public class RefundLimitService {
                                   long cashVnd,
                                   Boolean limitOverrideApproved,
                                   String limitOverrideReason) {
+        if (!internalApprovalLimitsEnabled) {
+            return;
+        }
         if (req == null || cashVnd <= 0L) {
             return;
         }
@@ -387,6 +402,9 @@ public class RefundLimitService {
                                                   long cashVnd,
                                                   Boolean limitOverrideApproved,
                                                   String limitOverrideReason) {
+        if (!internalApprovalLimitsEnabled) {
+            return;
+        }
         if (req == null || cashVnd <= 0L) {
             return;
         }
@@ -662,6 +680,7 @@ public class RefundLimitService {
         long incidentLimit = getLimitAmountVnd(RefundLimitConfig.KEY_INCIDENT_CUMULATIVE);
 
         RefundLimitSummaryDto dto = new RefundLimitSummaryDto();
+        dto.setInternalLimitsEnabled(internalApprovalLimitsEnabled);
         dto.setQuotaDate(targetDate);
         dto.setManagerPerRequestLimitVnd(mgrPerReqLimit);
         dto.setManagerDailyLimitVnd(mgrDailyLimit);

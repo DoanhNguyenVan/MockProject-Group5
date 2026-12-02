@@ -274,7 +274,7 @@
                       <option th:each="c : ${cinemas}"
                               th:value="${c.cinemaId}"
                               th:text="${c.cinemaName}"
-                              th:selected="${enteredCinemaId != null and enteredCinemaId == c.cinemaId}">BOX Cinema Hà Nội</option>
+                              th:selected="${enteredCinemaId != null and enteredCinemaId == c.cinemaId}">BOX Cinema Ha Noi</option>
                     </select>
                   </div>
 
@@ -325,8 +325,8 @@
 
                   <div id="refundOrderDetailsBox" class="d-none">
                     <div id="refundOrderMeta" class="p-3 rounded border border-secondary border-opacity-25 mb-3"></div>
-                    <div id="refundCheckedInPolicyNotice" class="alert alert-info py-2 px-3 small mb-3">
-                      Checked-in / USED tickets remain eligible for submission and review under verified cinema incident evaluation and are never auto-rejected solely due to check-in status.
+                    <div id="refundCheckedInPolicyNotice" class="alert alert-secondary py-2 px-3 small mb-3">
+                      Checked-in tickets affected by a cinema incident remain eligible for refund review.
                     </div>
                     <form id="publicRefundForm">
                       <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
@@ -396,7 +396,7 @@
                         </div>
                         <div class="col-12">
                           <label for="refundBankNote" class="form-label small text-secondary">Bank Branch / Note (Optional)</label>
-                          <input type="text" id="refundBankNote" class="form-control form-control-dark" placeholder="Ghi chú ngân hàng / chi nhánh (tùy chọn)">
+                          <input type="text" id="refundBankNote" class="form-control form-control-dark" placeholder="Bank branch / note (optional)">
                         </div>
                         <div class="col-12 d-none" id="refundSaveBankWrap">
                           <div class="form-check">

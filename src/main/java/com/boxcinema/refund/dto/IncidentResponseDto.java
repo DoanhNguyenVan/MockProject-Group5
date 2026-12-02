@@ -39,6 +39,25 @@ public class IncidentResponseDto {
     private String finalConclusion;
     private Long updatedBy;
     private LocalDateTime createdAt;
+    private String causeClassification;
+    private String affectedProductLabel;
+    private Long implicatedStaffUserId;
+    private String implicatedStaffNameSnapshot;
+    private String implicatedStaffRoleSnapshot;
+    private String shiftInfo;
+    private String posTransactionRef;
+    private LocalDateTime orderCreatedAtSnapshot;
+    private LocalDateTime preparationTimeSnapshot;
+    private LocalDateTime deliveryTimeSnapshot;
+    private String staffExplanation;
+    private LocalDateTime staffExplanationRequestedAt;
+    private LocalDateTime staffExplanationSubmittedAt;
+    private String witnessInfo;
+    private String managerFindings;
+    private String compensationDecision;
+    private Long linkedRefundRequestId;
+    private String missingEvidenceNotes;
+    private String hrAccountabilityStatus;
     private List<VerificationEntryDto> verifications = new ArrayList<>();
 
     public static class VerificationEntryDto {
@@ -134,6 +153,44 @@ public class IncidentResponseDto {
     public void setUpdatedBy(Long updatedBy) { this.updatedBy = updatedBy; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+    public String getCauseClassification() { return causeClassification; }
+    public void setCauseClassification(String causeClassification) { this.causeClassification = causeClassification; }
+    public String getAffectedProductLabel() { return affectedProductLabel; }
+    public void setAffectedProductLabel(String affectedProductLabel) { this.affectedProductLabel = affectedProductLabel; }
+    public Long getImplicatedStaffUserId() { return implicatedStaffUserId; }
+    public void setImplicatedStaffUserId(Long implicatedStaffUserId) { this.implicatedStaffUserId = implicatedStaffUserId; }
+    public String getImplicatedStaffNameSnapshot() { return implicatedStaffNameSnapshot; }
+    public void setImplicatedStaffNameSnapshot(String implicatedStaffNameSnapshot) { this.implicatedStaffNameSnapshot = implicatedStaffNameSnapshot; }
+    public String getImplicatedStaffRoleSnapshot() { return implicatedStaffRoleSnapshot; }
+    public void setImplicatedStaffRoleSnapshot(String implicatedStaffRoleSnapshot) { this.implicatedStaffRoleSnapshot = implicatedStaffRoleSnapshot; }
+    public String getShiftInfo() { return shiftInfo; }
+    public void setShiftInfo(String shiftInfo) { this.shiftInfo = shiftInfo; }
+    public String getPosTransactionRef() { return posTransactionRef; }
+    public void setPosTransactionRef(String posTransactionRef) { this.posTransactionRef = posTransactionRef; }
+    public LocalDateTime getOrderCreatedAtSnapshot() { return orderCreatedAtSnapshot; }
+    public void setOrderCreatedAtSnapshot(LocalDateTime orderCreatedAtSnapshot) { this.orderCreatedAtSnapshot = orderCreatedAtSnapshot; }
+    public LocalDateTime getPreparationTimeSnapshot() { return preparationTimeSnapshot; }
+    public void setPreparationTimeSnapshot(LocalDateTime preparationTimeSnapshot) { this.preparationTimeSnapshot = preparationTimeSnapshot; }
+    public LocalDateTime getDeliveryTimeSnapshot() { return deliveryTimeSnapshot; }
+    public void setDeliveryTimeSnapshot(LocalDateTime deliveryTimeSnapshot) { this.deliveryTimeSnapshot = deliveryTimeSnapshot; }
+    public String getStaffExplanation() { return staffExplanation; }
+    public void setStaffExplanation(String staffExplanation) { this.staffExplanation = staffExplanation; }
+    public LocalDateTime getStaffExplanationRequestedAt() { return staffExplanationRequestedAt; }
+    public void setStaffExplanationRequestedAt(LocalDateTime staffExplanationRequestedAt) { this.staffExplanationRequestedAt = staffExplanationRequestedAt; }
+    public LocalDateTime getStaffExplanationSubmittedAt() { return staffExplanationSubmittedAt; }
+    public void setStaffExplanationSubmittedAt(LocalDateTime staffExplanationSubmittedAt) { this.staffExplanationSubmittedAt = staffExplanationSubmittedAt; }
+    public String getWitnessInfo() { return witnessInfo; }
+    public void setWitnessInfo(String witnessInfo) { this.witnessInfo = witnessInfo; }
+    public String getManagerFindings() { return managerFindings; }
+    public void setManagerFindings(String managerFindings) { this.managerFindings = managerFindings; }
+    public String getCompensationDecision() { return compensationDecision; }
+    public void setCompensationDecision(String compensationDecision) { this.compensationDecision = compensationDecision; }
+    public Long getLinkedRefundRequestId() { return linkedRefundRequestId; }
+    public void setLinkedRefundRequestId(Long linkedRefundRequestId) { this.linkedRefundRequestId = linkedRefundRequestId; }
+    public String getMissingEvidenceNotes() { return missingEvidenceNotes; }
+    public void setMissingEvidenceNotes(String missingEvidenceNotes) { this.missingEvidenceNotes = missingEvidenceNotes; }
+    public String getHrAccountabilityStatus() { return hrAccountabilityStatus; }
+    public void setHrAccountabilityStatus(String hrAccountabilityStatus) { this.hrAccountabilityStatus = hrAccountabilityStatus; }
     public List<VerificationEntryDto> getVerifications() { return verifications; }
     public void setVerifications(List<VerificationEntryDto> verifications) { this.verifications = verifications; }
 }

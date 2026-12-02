@@ -685,16 +685,16 @@ test('Stage 4 Customer UI: tracking tab renders distinct workflow/payout/fee/PAY
 test('Stage 4 Manager & Admin UI: formatPayoutStage renders all canonical, blocked, unknown, and appeal states', () => {
   assert.match(formatPayoutStage('PAYOUT_BLOCKED').label, /PAYOUT_BLOCKED/);
   assert.equal(formatPayoutStage('PAYOUT_BLOCKED').cls, 'bg-danger');
-  assert.equal(formatPayoutStage('UNKNOWN').label, 'Chưa xác định kết quả');
-  assert.equal(formatPayoutStage('REQUESTED').label, 'Mới yêu cầu');
-  assert.equal(formatPayoutStage('UNDER_REVIEW').label, 'Đang thẩm định');
-  assert.equal(formatPayoutStage('APPROVED').label, 'Đã duyệt nghiệp vụ');
-  assert.equal(formatPayoutStage('SUCCESS').label, 'Thành công');
-  assert.equal(formatPayoutStage('FAILED').label, 'Thất bại');
-  assert.equal(formatPayoutStage('APPEAL_SUBMITTED').label, 'Kháng nghị mới');
-  assert.equal(formatPayoutStage('APPEAL_UNDER_REVIEW').label, 'Đang xét kháng nghị');
-  assert.equal(formatPayoutStage('APPEAL_ACCEPTED').label, 'Chấp nhận kháng nghị');
-  assert.equal(formatPayoutStage('APPEAL_REJECTED').label, 'Bác kháng nghị');
+  assert.equal(formatPayoutStage('UNKNOWN').label, 'Unknown Outcome');
+  assert.equal(formatPayoutStage('REQUESTED').label, 'Requested');
+  assert.equal(formatPayoutStage('UNDER_REVIEW').label, 'Under Review');
+  assert.equal(formatPayoutStage('APPROVED').label, 'Approved');
+  assert.equal(formatPayoutStage('SUCCESS').label, 'Succeeded');
+  assert.equal(formatPayoutStage('FAILED').label, 'Failed');
+  assert.equal(formatPayoutStage('APPEAL_SUBMITTED').label, 'Appeal Submitted');
+  assert.equal(formatPayoutStage('APPEAL_UNDER_REVIEW').label, 'Appeal Under Review');
+  assert.equal(formatPayoutStage('APPEAL_ACCEPTED').label, 'Appeal Accepted');
+  assert.equal(formatPayoutStage('APPEAL_REJECTED').label, 'Appeal Rejected');
 });
 
 test('Stage 4 Manager UI: preflight badge, quota summary banner, appeals queue + decide, and incident CRUD + 409 INCIDENT_LINKED_TO_REFUNDS', async () => {
@@ -811,11 +811,11 @@ test('Stage 4 Manager UI: preflight badge, quota summary banner, appeals queue +
     assert.match(doc.elements.opsPayoutPreflightBadge.textContent, /LIVE_PAYOUT_ENABLED: FALSE/);
     assert.match(doc.elements.opsPayoutPreflightBadge.textContent, /Mode: MOCK/);
 
-    // Manager quota summary banner
+    // Manager authority / reference summary banner (old 500k/2M/5M/10M caps removed)
     const quotaText = doc.elements.opsLimitSummaryContent.textContent;
-    assert.match(quotaText, /500\.000 VND/);
-    assert.match(quotaText, /1\.500\.000 VND/);
-    assert.match(quotaText, /4\.200\.000 VND/);
+    assert.match(quotaText, /200,000 VND/);
+    assert.match(quotaText, /500,000 VND/);
+    assert.match(quotaText, /300,000 VND/);
 
     // Appeals queue + decide APPEAL_ACCEPTED
     const appealRows = doc.elements.opsAppealTableBody.children;
@@ -856,7 +856,7 @@ test('Stage 4 Manager UI: preflight badge, quota summary banner, appeals queue +
     // Trigger PATCH /customer-notified in incident detail panel
     const patchInput = doc.elements.opsIncidentDetailPanel.querySelector('input');
     const patchBtn = doc.elements.opsIncidentDetailPanel.querySelectorAll('button')
-      .find(b => b.textContent.includes('Lưu thời điểm thông báo khách'));
+      .find(b => b.textContent.includes('Save Customer Notified Time'));
     assert.ok(patchInput && patchBtn, 'customerNotifiedAt update controls must render');
     patchInput.value = '2026-11-27T11:30';
     patchBtn.click();
@@ -865,7 +865,7 @@ test('Stage 4 Manager UI: preflight badge, quota summary banner, appeals queue +
 
     // Trigger DELETE on linked incident #88 -> must surface [INCIDENT_LINKED_TO_REFUNDS]
     const deleteBtn = doc.elements.opsIncidentTableBody.children[0].querySelectorAll('button')
-      .find(b => b.textContent === 'Xóa');
+      .find(b => b.textContent === 'Delete');
     assert.ok(deleteBtn, 'Delete incident button must render');
     deleteBtn.click();
     await flushAsync();
@@ -1135,7 +1135,7 @@ test('Stage 4 Admin UI: limits config GET/PUT, Admin Limit Override & Deadline E
     await flushAsync();
 
     const assessFeeBtn = doc.elements.opsRefundDetailPanel.querySelectorAll('button')
-      .find(b => b.textContent.includes('Assess Fee'));
+      .find(b => b.textContent.includes('Assess Transfer Fee'));
     assert.ok(assessFeeBtn, 'Assess Fee button must render for Admin');
     assessFeeBtn.click();
     await flushAsync();
@@ -1160,32 +1160,28 @@ test('Stage 4 Admin UI: limits config GET/PUT, Admin Limit Override & Deadline E
     globalThis.fetch = prevFetch;
 
     const limOvCb = doc.getElementById('adminLimitOverrideApproved');
-    const limOvReason = doc.getElementById('adminLimitOverrideReason');
+    assert.equal(limOvCb, null, 'Obsolete Admin Limit Override control must be removed under Final Business Rule Update');
     const dlExCb = doc.getElementById('adminDeadlineExceptionApproved');
     const dlExReason = doc.getElementById('adminDeadlineExceptionReason');
-    assert.ok(limOvCb && limOvReason && dlExCb && dlExReason, 'Admin override and deadline exception controls must render');
+    assert.ok(dlExCb && dlExReason, 'Deadline exception controls must render');
 
-    limOvCb.checked = true;
-    limOvReason.value = 'Director authorized above-cap incident refund';
     dlExCb.checked = true;
     dlExReason.value = 'Late customer notification verified';
     const approveBizBtn = doc.elements.opsRefundDetailPanel.querySelectorAll('button')
-      .find(b => b.textContent.includes('Duyệt hoàn tiền (Chuyển Admin chi)'));
+      .find(b => b.textContent.includes('Approve Refund (Move to Payout Queue)'));
     approveBizBtn.click();
     await flushAsync();
 
     const reviewCall = calls.find(c => c.url === '/api/admin/refunds/701/review' && c.method === 'POST');
     assert.ok(reviewCall, 'must POST /api/admin/refunds/701/review');
     const reviewBody = JSON.parse(reviewCall.body);
-    assert.equal(reviewBody.limitOverrideApproved, true);
-    assert.equal(reviewBody.limitOverrideReason, 'Director authorized above-cap incident refund');
     assert.equal(reviewBody.deadlineExceptionApproved, true);
     assert.equal(reviewBody.deadlineExceptionReason, 'Late customer notification verified');
 
     // 3. One-Click & Batch Payout confirmation modal blocks confirm button when PAYOUT_BLOCKED (feeBlocked)
     previewBlocked = true;
     const queueApproveBtn = doc.elements.payoutQueueTableBody.children[0].querySelectorAll('button')
-      .find(b => b.textContent.includes('Duyệt chi'));
+      .find(b => b.textContent.includes('Approve Payout'));
     assert.ok(queueApproveBtn, 'One-click payout button must render in Admin payout queue');
     queueApproveBtn.click();
     await flushAsync();
@@ -1195,22 +1191,18 @@ test('Stage 4 Admin UI: limits config GET/PUT, Admin Limit Override & Deadline E
     assert.match(doc.elements.confirmFeeBlockedBanner.textContent, /PAYOUT_BLOCKED.*RFD-701/);
     assert.match(doc.elements.confirmItemTableBody.textContent, /RECIPIENT_DEDUCTED/);
 
-    // Unblock fee policy -> confirm button enables and forwards Admin limitOverride on single approve
+    // Unblock fee policy -> confirm button enables and submits payout without obsolete limit override
     previewBlocked = false;
     queueApproveBtn.click();
     await flushAsync();
     assert.equal(doc.elements.btnConfirmExecute.disabled, false, 'Confirm execute button must enable when SENDER_PAYS & not blocked');
-    doc.elements.confirmLimitOverrideApproved.checked = true;
-    doc.elements.confirmLimitOverrideReason.value = 'Approved emergency payout';
     doc.elements.btnConfirmExecute.click();
     await flushAsync();
 
     const singlePayoutApprove = calls.find(c => c.url === '/api/admin/refunds/701/payout/approve' && c.method === 'POST');
     assert.ok(singlePayoutApprove, 'must POST /api/admin/refunds/701/payout/approve');
     assert.deepEqual(JSON.parse(singlePayoutApprove.body), {
-      note: '',
-      limitOverrideApproved: true,
-      limitOverrideReason: 'Approved emergency payout'
+      note: ''
     });
 
     // 4. Reconciliation logs rendered via GET /api/admin/payouts/{txId}/reconciliation-logs

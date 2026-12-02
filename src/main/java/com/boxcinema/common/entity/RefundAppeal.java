@@ -47,6 +47,9 @@ public class RefundAppeal {
     @Column(name = "decision_note", columnDefinition = "TEXT")
     private String decisionNote;
 
+    @Column(name = "internal_note", columnDefinition = "TEXT")
+    private String internalNote;
+
     @Column(name = "submitted_at", nullable = false, updatable = false)
     private LocalDateTime submittedAt;
 
@@ -166,6 +169,14 @@ public class RefundAppeal {
 
     public void setDecisionNote(String decisionNote) {
         this.decisionNote = decisionNote;
+    }
+
+    public String getInternalNote() {
+        return internalNote;
+    }
+
+    public void setInternalNote(String internalNote) {
+        this.internalNote = internalNote;
     }
 
     public LocalDateTime getSubmittedAt() {
