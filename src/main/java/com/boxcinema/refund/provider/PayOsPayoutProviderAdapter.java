@@ -6,9 +6,9 @@ import com.boxcinema.common.enums.PayoutFeeClassification;
 import com.boxcinema.common.util.PayOsPayoutSignatureUtil;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.ResourceAccessException;
@@ -31,13 +31,22 @@ public class PayOsPayoutProviderAdapter implements PayoutProviderAdapter {
     public static final String PROVIDER_PAYOS = "PAYOS";
 
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final RestTemplate restTemplate;
+    private volatile RestTemplate restTemplate;
 
     @Value("${payos.payout.mode:LIVE}")
     private String mode = "LIVE";
 
     @Value("${payos.payout.base-url:https://api-merchant.payos.vn}")
     private String baseUrl = "https://api-merchant.payos.vn";
+
+    @Value("${payos.payout.proxy-url:}")
+    private String proxyUrl = "";
+
+    @Value("${payos.payout.connect-timeout-ms:10000}")
+    private int connectTimeoutMs = 10000;
+
+    @Value("${payos.payout.read-timeout-ms:30000}")
+    private int readTimeoutMs = 30000;
 
     @Value("${payos.payout.client-id:}")
     private String clientId = "";
@@ -66,10 +75,13 @@ public class PayOsPayoutProviderAdapter implements PayoutProviderAdapter {
     private volatile EstimateCreditTransport customEstimateCreditTransport;
 
     public PayOsPayoutProviderAdapter() {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(10000);
-        factory.setReadTimeout(30000);
-        this.restTemplate = new RestTemplate(factory);
+        this.restTemplate = PayOsPayoutHttpClientFactory.createRestTemplate("", 10000, 30000);
+    }
+
+    @PostConstruct
+    public void configureHttpClient() {
+        this.restTemplate = PayOsPayoutHttpClientFactory.createRestTemplate(
+                proxyUrl, connectTimeoutMs, readTimeoutMs);
     }
 
     public void setCustomFeeAssessmentSupplier(FeeAssessmentSupplier supplier) {

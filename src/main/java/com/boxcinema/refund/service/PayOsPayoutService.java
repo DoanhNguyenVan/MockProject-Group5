@@ -21,6 +21,7 @@ import com.boxcinema.common.service.impl.PurchaseSnapshotService;
 import com.boxcinema.common.util.CryptoUtils;
 import com.boxcinema.common.util.PayOsPayoutSignatureUtil;
 import com.boxcinema.refund.dto.PayoutAccountBalanceDto;
+import com.boxcinema.refund.provider.PayOsPayoutHttpClientFactory;
 import com.boxcinema.refund.provider.PayOsPayoutProviderAdapter;
 import com.boxcinema.refund.provider.PayoutFeeAssessment;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -34,7 +35,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -75,7 +75,7 @@ public class PayOsPayoutService {
     private final TransactionTemplate readOnlyTxTemplate;
     private final TransactionTemplate requiresNewTxTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final RestTemplate restTemplate;
+    private volatile RestTemplate restTemplate;
     private final PaymentRepository paymentRepository;
     private final BookingRepository bookingRepository;
 
@@ -101,6 +101,9 @@ public class PayOsPayoutService {
 
     @Value("${payos.payout.base-url:https://api-merchant.payos.vn}")
     private String baseUrl;
+
+    @Value("${payos.payout.proxy-url:}")
+    private String proxyUrl;
 
     @Value("${payos.payout.client-id:}")
     private String clientId;
@@ -325,9 +328,11 @@ public class PayOsPayoutService {
 
     @PostConstruct
     public void validateConfiguration() {
-        SimpleClientHttpRequestFactory rf = (SimpleClientHttpRequestFactory) this.restTemplate.getRequestFactory();
-        rf.setConnectTimeout(Math.min(Math.max(connectTimeoutMs, 1000), 10000));
-        rf.setReadTimeout(Math.min(Math.max(readTimeoutMs, 1000), 30000));
+        this.restTemplate = PayOsPayoutHttpClientFactory.createRestTemplate(
+                proxyUrl,
+                Math.min(Math.max(connectTimeoutMs, 1000), 10000),
+                Math.min(Math.max(readTimeoutMs, 1000), 30000)
+        );
 
         String cid = trimSafe(clientId);
         String akey = trimSafe(apiKey);
@@ -357,10 +362,7 @@ public class PayOsPayoutService {
     }
 
     private RestTemplate buildRestTemplate(int connectMs, int readMs) {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(connectMs);
-        factory.setReadTimeout(readMs);
-        return new RestTemplate(factory);
+        return PayOsPayoutHttpClientFactory.createRestTemplate("", connectMs, readMs);
     }
 
     public PayOsPayoutTransaction initiateOrReconcilePayout(Long refundRequestId, Long actorUserId) {
