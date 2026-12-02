@@ -238,10 +238,15 @@ public class EmailServiceImpl implements EmailService {
 
   @Override
   public boolean isMailTransportConfigured() {
+    return isHttpMailApiConfigured() || isSmtpConfigured();
+  }
+
+  @Override
+  public boolean isHttpMailApiConfigured() {
     boolean hasMailjet = mailjetApiKey != null && !mailjetApiKey.trim().isBlank()
         && mailjetSecretKey != null && !mailjetSecretKey.trim().isBlank();
     boolean hasResend = resendApiKey != null && !resendApiKey.trim().isBlank();
-    return hasMailjet || hasResend || isSmtpConfigured();
+    return hasMailjet || hasResend;
   }
 
   private boolean sendHtmlEmail(String toEmail, String toName, String subject, String htmlBody) {

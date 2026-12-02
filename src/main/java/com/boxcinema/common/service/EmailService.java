@@ -136,4 +136,12 @@ public interface EmailService {
     default boolean isMailTransportConfigured() {
         return false;
     }
+
+    /**
+     * Returns true when an HTTP mail API transport (Mailjet or Resend on port 443) is configured.
+     * Cloud hosts such as Render block outbound SMTP ports, so HTTP APIs must take precedence over JavaMailSender.
+     */
+    default boolean isHttpMailApiConfigured() {
+        return false;
+    }
 }

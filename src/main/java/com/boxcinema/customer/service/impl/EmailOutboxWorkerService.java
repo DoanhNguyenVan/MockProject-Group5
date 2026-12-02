@@ -279,7 +279,13 @@ public class EmailOutboxWorkerService {
                 return true;
             }
 
-            if (mailSender != null) {
+            if (emailService != null && emailService.isHttpMailApiConfigured()) {
+                boolean sent = emailService.sendTicketConfirmationEmail(
+                        payload.recipientEmail(), payload.subject(), payload.html(), payload.inlineQrPng());
+                if (!sent) {
+                    throw new IllegalStateException("HTTP email transport (Mailjet/Resend) failed to dispatch email.");
+                }
+            } else if (mailSender != null) {
                 MimeMessage message = mailSender.createMimeMessage();
                 MimeMessageHelper helper = new MimeMessageHelper(message, true, StandardCharsets.UTF_8.name());
                 String safeFromEmail = (fromEmail == null || fromEmail.isBlank()) ? "no-reply@boxcinema.vn" : fromEmail;
