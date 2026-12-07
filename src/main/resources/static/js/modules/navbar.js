@@ -889,7 +889,15 @@ function initCatalogManager(doc) {
 
     // Sort matching cards
     filtered.sort((a, b) => {
-      if (currentSort === "newest") {
+      if (currentSort === "rating-desc") {
+        const rateA = parseFloat(a.dataset.rating || "0") || 0;
+        const rateB = parseFloat(b.dataset.rating || "0") || 0;
+        if (rateB !== rateA) return rateB - rateA;
+        const cntA = parseInt(a.dataset.ratingCount || "0", 10) || 0;
+        const cntB = parseInt(b.dataset.ratingCount || "0", 10) || 0;
+        if (cntB !== cntA) return cntB - cntA;
+        return (parseInt(a.dataset.origOrder, 10) || 0) - (parseInt(b.dataset.origOrder, 10) || 0);
+      } else if (currentSort === "newest") {
         const dateA = new Date(a.dataset.release || "1970-01-01").getTime();
         const dateB = new Date(b.dataset.release || "1970-01-01").getTime();
         return dateB - dateA;

@@ -108,6 +108,7 @@ export function initMovieReviews(doc = document) {
   let pickedRating = 0;
   let hoverRating = 0;
   let currentSummary = null;
+  let editingReview = null;
 
   const paintStarPicker = () => {
     const target = hoverRating || pickedRating;
@@ -185,9 +186,12 @@ export function initMovieReviews(doc = document) {
     const starSection = el("starPickerSection");
     const ratedBar = el("ratedSummaryBar");
     const promptBox = el("emptyCommentPrompt");
+    const cancelBtn = el("cancelEditReviewBtn");
     if (promptBox) promptBox.hidden = true;
+    if (cancelBtn) cancelBtn.hidden = true;
 
     if (!summary?.authenticated) {
+      editingReview = null;
       guestBox.hidden = false;
       if (alreadyBox) alreadyBox.hidden = true;
       form.hidden = true;
@@ -196,6 +200,34 @@ export function initMovieReviews(doc = document) {
 
     guestBox.hidden = true;
     const mine = summary.myReview;
+
+    if (editingReview && mine && editingReview.reviewId === mine.reviewId) {
+      if (alreadyBox) alreadyBox.hidden = true;
+      form.hidden = false;
+      if (cancelBtn) cancelBtn.hidden = false;
+      const commentEl = el("reviewCommentInput");
+      commentEl.value = mine.comment || "";
+      el("reviewCharCount").textContent = String(commentEl.value.length);
+      pickedRating = mine.rating != null ? Number(mine.rating) : 0;
+
+      if (mine.verifiedViewer) {
+        el("formVerifiedBadge").hidden = false;
+        if (starSection) starSection.hidden = false;
+        if (ratedBar) ratedBar.hidden = true;
+        el("reviewFormHeading").textContent = "Edit Your Review";
+      } else {
+        el("formVerifiedBadge").hidden = true;
+        if (starSection) starSection.hidden = true;
+        if (ratedBar) ratedBar.hidden = true;
+        el("reviewFormHeading").textContent = "Edit Your Comment";
+      }
+      el("submitReviewBtn").textContent = "Save Changes";
+      commentEl.placeholder = "Update your thoughts about this film...";
+      paintStarPicker();
+      return;
+    }
+
+    editingReview = null;
     const canAppendComment = Boolean(
       mine && summary.verifiedViewer && mine.rating != null && (!mine.comment || !mine.comment.trim())
     );
@@ -356,15 +388,25 @@ export function initMovieReviews(doc = document) {
         card.append(replyBox);
       }
 
-      if (r.canDelete) {
+      if (r.canEdit || r.owner || r.canDelete) {
         const actions = doc.createElement("div");
         actions.className = "review-actions";
-        const delBtn = doc.createElement("button");
-        delBtn.type = "button";
-        delBtn.className = "review-btn-danger";
-        delBtn.textContent = "Delete";
-        delBtn.addEventListener("click", () => handleDeleteReview(r.reviewId));
-        actions.append(delBtn);
+        if (r.canEdit || r.owner) {
+          const editBtn = doc.createElement("button");
+          editBtn.type = "button";
+          editBtn.className = "review-btn-ghost";
+          editBtn.textContent = "Edit";
+          editBtn.addEventListener("click", () => startEditReview(r));
+          actions.append(editBtn);
+        }
+        if (r.canDelete) {
+          const delBtn = doc.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "review-btn-danger";
+          delBtn.textContent = "Delete";
+          delBtn.addEventListener("click", () => handleDeleteReview(r.reviewId));
+          actions.append(delBtn);
+        }
         card.append(actions);
       }
 
@@ -418,6 +460,46 @@ export function initMovieReviews(doc = document) {
     btn.addEventListener("click", () => { pickedRating = val; setFeedback(""); paintStarPicker(); });
   });
 
+  const startEditReview = (review) => {
+    if (!review || !currentSummary) return;
+    editingReview = review;
+    setFeedback("");
+    syncForm(currentSummary);
+    const form = el("movieReviewForm");
+    if (form) {
+      form.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    el("reviewCommentInput")?.focus();
+  };
+
+  const putReviewPayload = async (reviewId, ratingValue, commentValue) => {
+    const submitBtn = el("submitReviewBtn");
+    if (submitBtn) submitBtn.disabled = true;
+    setFeedback("");
+    try {
+      const res = await fetch(`/api/movies/${encodeURIComponent(movieId)}/reviews/${encodeURIComponent(reviewId)}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          ...getCsrfHeaders(doc)
+        },
+        body: JSON.stringify({ rating: ratingValue, comment: commentValue })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback(data.message || "Could not update review.", "error");
+        return;
+      }
+      editingReview = null;
+      applySummary(data);
+      setFeedback("Your review has been updated.", "success");
+    } catch {
+      setFeedback("Network error while updating your review.", "error");
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  };
+
   const postReviewPayload = async (ratingValue, commentValue, successMessage) => {
     const submitBtn = el("submitReviewBtn");
     const confirmBtn = el("btnSubmitRatingOnly");
@@ -461,6 +543,25 @@ export function initMovieReviews(doc = document) {
     e.preventDefault();
     const comment = el("reviewCommentInput")?.value || "";
     const mine = currentSummary?.myReview;
+
+    if (editingReview && mine && editingReview.reviewId === mine.reviewId) {
+      if (mine.verifiedViewer) {
+        const ratingToSave = pickedRating || mine.rating;
+        if (!ratingToSave) {
+          setFeedback("Please select 1 to 5 stars before saving.", "error");
+          return;
+        }
+        await putReviewPayload(mine.reviewId, ratingToSave, comment);
+      } else {
+        if (!comment.trim()) {
+          setFeedback("Please write a comment before saving.", "error");
+          return;
+        }
+        await putReviewPayload(mine.reviewId, null, comment);
+      }
+      return;
+    }
+
     const canAppendComment = Boolean(
       mine && currentSummary?.verifiedViewer && mine.rating != null && (!mine.comment || !mine.comment.trim())
     );
@@ -518,6 +619,16 @@ export function initMovieReviews(doc = document) {
     const promptBox = el("emptyCommentPrompt");
     if (promptBox) promptBox.hidden = true;
     await postReviewPayload(pickedRating, "", "Your star rating has been saved. You can add a comment anytime below.");
+  });
+
+  el("btnEditMyReviewBox")?.addEventListener("click", () => {
+    if (currentSummary?.myReview) startEditReview(currentSummary.myReview);
+  });
+
+  el("cancelEditReviewBtn")?.addEventListener("click", () => {
+    editingReview = null;
+    setFeedback("");
+    if (currentSummary) syncForm(currentSummary);
   });
 
   el("reviewSortSelect")?.addEventListener("change", loadReviews);

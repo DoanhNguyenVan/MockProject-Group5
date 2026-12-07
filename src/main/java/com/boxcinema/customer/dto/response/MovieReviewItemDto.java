@@ -12,6 +12,7 @@ public class MovieReviewItemDto {
     private String comment;
     private boolean verifiedViewer;
     private boolean owner;
+    private boolean canEdit;
     private boolean canDelete;
     private boolean edited;
     private LocalDateTime createdAt;
@@ -92,6 +93,14 @@ public class MovieReviewItemDto {
 
     public void setOwner(boolean owner) {
         this.owner = owner;
+    }
+
+    public boolean isCanEdit() {
+        return canEdit;
+    }
+
+    public void setCanEdit(boolean canEdit) {
+        this.canEdit = canEdit;
     }
 
     public boolean isCanDelete() {

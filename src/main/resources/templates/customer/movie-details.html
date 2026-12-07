@@ -192,8 +192,9 @@
               <div class="review-surface-card guest-review-box" id="reviewAlreadyBox" hidden>
                 <div>
                   <strong>Thank you for your review</strong>
-                  <p>You have already contributed to this movie's reviews. Reviews cannot be edited once posted.</p>
+                  <p>You have already contributed to this movie's reviews. You can edit or delete your review anytime.</p>
                 </div>
+                <button type="button" class="movie-details-buy review-login-btn" id="btnEditMyReviewBox">Edit My Review</button>
               </div>
 
               <form class="review-surface-card review-form-card" id="movieReviewForm" hidden>
@@ -229,6 +230,7 @@
                 <div class="review-form-foot">
                   <span class="review-char-counter"><span id="reviewCharCount">0</span> / 1000</span>
                   <div class="review-form-actions">
+                    <button type="button" class="review-btn-secondary" id="cancelEditReviewBtn" hidden>Cancel</button>
                     <button type="submit" class="movie-details-buy review-submit-btn" id="submitReviewBtn">Post Review</button>
                   </div>
                 </div>

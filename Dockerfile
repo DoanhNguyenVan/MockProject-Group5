@@ -26,5 +26,5 @@ ENV TZ=Asia/Ho_Chi_Minh
 ENV PORT=10000
 EXPOSE 8080 10000
 
-# Memory-optimized flags for Render Free Tier (512MB RAM)
-ENTRYPOINT ["sh", "-c", "java -Duser.timezone=Asia/Ho_Chi_Minh -Xmx350m -Xms200m -XX:+UseSerialGC -Dserver.port=${PORT:-10000} -jar app.jar"]
+# Memory-optimized flags for Render Free Tier (512MB RAM) — prevents OOM 502 crashes on heavy endpoints
+ENTRYPOINT ["sh", "-c", "java -Duser.timezone=Asia/Ho_Chi_Minh -Xmx240m -Xms128m -XX:MaxMetaspaceSize=128m -Xss256k -XX:ReservedCodeCacheSize=48m -XX:MaxDirectMemorySize=32m -XX:+UseSerialGC -Dserver.port=${PORT:-10000} -jar app.jar"]

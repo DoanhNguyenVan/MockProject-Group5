@@ -82,7 +82,7 @@ public class MovieReviewServiceImpl implements MovieReviewService {
                     && existing.getRating() != null
                     && (existing.getComment() == null || existing.getComment().isBlank());
             if (!canAppendComment) {
-                throw new IllegalStateException("You have already reviewed this movie. Reviews cannot be edited once posted.");
+                throw new IllegalStateException("You have already reviewed this movie. You can edit your existing review.");
             }
             if (comment.isEmpty()) {
                 throw new IllegalArgumentException("Please enter a comment before posting.");
@@ -115,6 +115,52 @@ public class MovieReviewServiceImpl implements MovieReviewService {
         review.setComment(comment.isEmpty() ? null : comment);
         review.setVerifiedViewer(verifiedViewer);
 
+        movieReviewRepository.saveAndFlush(review);
+        return buildSummary(movieId, currentUserId, isAdmin, "newest");
+    }
+
+    @Override
+    public MovieReviewSummaryDto updateReview(Long movieId, Long reviewId, Long currentUserId, boolean isAdmin, MovieReviewSubmitRequestDto request) {
+        if (currentUserId == null) {
+            throw new AccessDeniedException("Please sign in to edit your review.");
+        }
+        if (request == null) {
+            throw new IllegalArgumentException("Review update cannot be empty.");
+        }
+        String comment = request.getComment() != null ? request.getComment().trim() : "";
+        if (comment.length() > MAX_COMMENT_LENGTH) {
+            throw new IllegalArgumentException("Review comment must not exceed " + MAX_COMMENT_LENGTH + " characters.");
+        }
+
+        MovieReview review = movieReviewRepository.findByReviewIdAndMovie_MovieId(reviewId, movieId)
+                .orElseThrow(() -> new NoSuchElementException("Review not found."));
+
+        boolean isOwner = review.getUser() != null && currentUserId.equals(review.getUser().getUserId());
+        if (!isOwner) {
+            throw new AccessDeniedException("You can only edit your own review.");
+        }
+
+        if (review.isVerifiedViewer()) {
+            if (request.getRating() != null) {
+                if (request.getRating() < 1 || request.getRating() > 5) {
+                    throw new IllegalArgumentException("Rating must be between 1 and 5 stars.");
+                }
+                review.setRating(request.getRating());
+            } else if (review.getRating() == null && comment.isEmpty()) {
+                throw new IllegalArgumentException("Please enter a comment or select a rating.");
+            }
+            review.setComment(comment.isEmpty() ? null : comment);
+        } else {
+            if (request.getRating() != null) {
+                throw new AccessDeniedException("Only verified ticket holders can submit a star rating.");
+            }
+            if (comment.isEmpty()) {
+                throw new IllegalArgumentException("Please enter a comment before saving.");
+            }
+            review.setComment(comment);
+        }
+
+        review.setUpdatedAt(LocalDateTime.now());
         movieReviewRepository.saveAndFlush(review);
         return buildSummary(movieId, currentUserId, isAdmin, "newest");
     }
@@ -219,8 +265,12 @@ public class MovieReviewServiceImpl implements MovieReviewService {
         dto.setComment(r.getComment());
         dto.setVerifiedViewer(r.isVerifiedViewer());
         dto.setOwner(owner);
+        dto.setCanEdit(owner);
         dto.setCanDelete(owner || isAdmin);
-        dto.setEdited(false);
+        boolean wasEdited = r.getUpdatedAt() != null && r.getCreatedAt() != null
+                && r.getUpdatedAt().isAfter(r.getCreatedAt().plusSeconds(1))
+                && (r.getAdminRepliedAt() == null || r.getUpdatedAt().isAfter(r.getAdminRepliedAt().plusSeconds(1)));
+        dto.setEdited(wasEdited);
         dto.setCreatedAt(r.getCreatedAt());
         dto.setFormattedDate(r.getCreatedAt() != null ? r.getCreatedAt().format(DATE_FORMATTER) : "");
         if (r.getAdminReply() != null && !r.getAdminReply().isBlank()) {

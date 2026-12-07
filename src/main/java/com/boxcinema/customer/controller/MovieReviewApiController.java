@@ -73,6 +73,34 @@ public class MovieReviewApiController {
         }
     }
 
+    @PutMapping("/{reviewId}")
+    public ResponseEntity<?> updateReview(
+            @PathVariable Long movieId,
+            @PathVariable Long reviewId,
+            @RequestBody MovieReviewSubmitRequestDto body,
+            HttpServletRequest request
+    ) {
+        try {
+            Long userId = SecurityContextUtils.resolveCurrentUserId(request);
+            return ResponseEntity.ok(movieReviewService.updateReview(movieId, reviewId, userId, isAdmin(), body));
+        } catch (AccessDeniedException ex) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                    "success", false,
+                    "message", ex.getMessage()
+            ));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "success", false,
+                    "message", ex.getMessage()
+            ));
+        } catch (NoSuchElementException ex) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
+                    "success", false,
+                    "message", ex.getMessage()
+            ));
+        }
+    }
+
     @DeleteMapping("/{reviewId}")
     public ResponseEntity<?> deleteReview(
             @PathVariable Long movieId,

@@ -27,7 +27,7 @@ public class ManagerShowtimeController {
         this.userRepository = userRepository;
     }
 
-    @GetMapping({"", "/", "/showtimes"})
+    @GetMapping("/showtimes")
     public String listShowtimes(
             @RequestParam(required = false) String status,
             Authentication authentication,

@@ -303,4 +303,63 @@ class MovieReviewServiceImplTest {
         assertFalse(item.getFormattedAdminRepliedAt().isBlank());
         assertFalse(item.isEdited());
     }
+
+    @Test
+    void ownerCanEditOwnReviewAndMarksEdited() {
+        Movie movie = new Movie();
+        movie.setMovieId(7L);
+        User author = new User();
+        author.setUserId(42L);
+        author.setFullName("Reviewer One");
+
+        LocalDateTime createdAt = LocalDateTime.now().minusMinutes(10);
+        MovieReview review = new MovieReview();
+        review.setReviewId(99L);
+        review.setMovie(movie);
+        review.setUser(author);
+        review.setRating(4);
+        review.setComment("Original comment");
+        review.setVerifiedViewer(true);
+        review.setStatus("VISIBLE");
+        review.setCreatedAt(createdAt);
+        review.setUpdatedAt(createdAt);
+
+        when(reviewRepo.findByReviewIdAndMovie_MovieId(99L, 7L)).thenReturn(Optional.of(review));
+        when(reviewRepo.findVisibleByMovieIdOrderByCreatedAtDesc(7L)).thenReturn(List.of(review));
+        when(bookingRepo.existsConfirmedBookingForMovie(42L, 7L)).thenReturn(true);
+
+        MovieReviewSubmitRequestDto req = new MovieReviewSubmitRequestDto();
+        req.setRating(5);
+        req.setComment("Updated review after second watch!");
+
+        MovieReviewSummaryDto summary = service.updateReview(7L, 99L, 42L, false, req);
+
+        assertEquals(1, summary.getReviews().size());
+        var item = summary.getReviews().get(0);
+        assertEquals(5, item.getRating());
+        assertEquals("Updated review after second watch!", item.getComment());
+        assertTrue(item.isCanEdit());
+        assertTrue(item.isEdited());
+    }
+
+    @Test
+    void nonOwnerCannotEditAnotherUsersReview() {
+        Movie movie = new Movie();
+        movie.setMovieId(7L);
+        User author = new User();
+        author.setUserId(42L);
+
+        MovieReview review = new MovieReview();
+        review.setReviewId(99L);
+        review.setMovie(movie);
+        review.setUser(author);
+        review.setComment("Original comment");
+
+        when(reviewRepo.findByReviewIdAndMovie_MovieId(99L, 7L)).thenReturn(Optional.of(review));
+
+        MovieReviewSubmitRequestDto req = new MovieReviewSubmitRequestDto();
+        req.setComment("Attempted hijack");
+
+        assertThrows(AccessDeniedException.class, () -> service.updateReview(7L, 99L, 999L, false, req));
+    }
 }
