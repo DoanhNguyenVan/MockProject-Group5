@@ -356,10 +356,13 @@ function initHeroRail(doc) {
   const heroTitle = doc.getElementById("heroTitle");
   const heroSynopsis = doc.getElementById("heroSynopsis");
   const heroAge = doc.getElementById("heroAge");
+  const heroRankNumber = doc.getElementById("heroRankNumber");
+  const heroRating = doc.getElementById("heroRating");
   const heroDuration = doc.getElementById("heroDuration");
   const heroGenres = doc.getElementById("heroGenres");
   const heroLang = doc.getElementById("heroLang");
   const heroBuyBtn = doc.getElementById("heroBuyBtn");
+  const heroDetailBtn = doc.getElementById("heroDetailBtn");
   const heroTrailerBtn = doc.getElementById("heroTrailerBtn");
   const hotCards = doc.querySelectorAll(".coverflow-card, .hot-mini-card");
   const stage = doc.getElementById("heroCoverflowStage");
@@ -371,6 +374,7 @@ function initHeroRail(doc) {
   if (!hotCards.length) return;
 
   let currentIndex = 0;
+  let hasInitialized = false;
   let autoTimer = null;
   const AUTO_INTERVAL = 4500;
 
@@ -512,6 +516,20 @@ function initHeroRail(doc) {
         age === "T16" ? "badge-age-t16" : "badge-age-t18"
       );
     }
+    if (heroRankNumber && card.dataset.rank) {
+      heroRankNumber.textContent = `#${card.dataset.rank}`;
+    }
+    if (heroRating) {
+      const rating = card.dataset.rating;
+      const ratingCount = parseInt(card.dataset.ratingCount || "0", 10);
+      if (rating && ratingCount > 0) {
+        heroRating.textContent = `★ ${rating} (${ratingCount} ${ratingCount === 1 ? "rating" : "ratings"})`;
+        heroRating.style.display = "inline-flex";
+      } else {
+        heroRating.textContent = "";
+        heroRating.style.display = "none";
+      }
+    }
     if (heroDuration) heroDuration.textContent = duration;
     if (heroGenres) heroGenres.textContent = genres;
     if (heroLang) {
@@ -521,6 +539,12 @@ function initHeroRail(doc) {
     if (heroBuyBtn) {
       heroBuyBtn.dataset.bookId = movieId;
       heroBuyBtn.dataset.bookTitle = title;
+      if (movieId) {
+        heroBuyBtn.href = `/booking/buy-tickets?movieId=${encodeURIComponent(movieId)}`;
+      }
+    }
+    if (heroDetailBtn && movieId) {
+      heroDetailBtn.href = `/movies/${encodeURIComponent(movieId)}`;
     }
     if (heroTrailerBtn) {
       if (trailer) {
@@ -534,13 +558,20 @@ function initHeroRail(doc) {
 
   function goToSlide(index) {
     const total = hotCards.length;
+    let nextIndex;
     if (index >= total) {
-      currentIndex = 0;
+      nextIndex = 0;
     } else if (index < 0) {
-      currentIndex = total - 1;
+      nextIndex = total - 1;
     } else {
-      currentIndex = index;
+      nextIndex = index;
     }
+
+    if (hasInitialized && nextIndex === currentIndex) {
+      return;
+    }
+    hasInitialized = true;
+    currentIndex = nextIndex;
 
     const activeCard = hotCards[currentIndex];
     updateHeroDisplay(activeCard);
@@ -556,6 +587,7 @@ function initHeroRail(doc) {
 
   function startAutoPlay() {
     stopAutoPlay();
+    if (hotCards.length <= 1) return;
     autoTimer = setInterval(() => {
       goToSlide(currentIndex + 1);
     }, AUTO_INTERVAL);

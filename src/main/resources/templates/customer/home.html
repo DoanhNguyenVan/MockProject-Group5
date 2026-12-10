@@ -10,7 +10,7 @@
   <link rel="icon" type="image/png" href="/assets/img/box-cinema-favicon.png" th:href="@{/assets/img/box-cinema-favicon.png}">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="/css/main.css?v=20261109b" th:href="@{/css/main.css(v='20261109b')}">
-  <link rel="stylesheet" href="/css/home.css?v=20261116b" th:href="@{/css/home.css(v='20261116b')}">
+  <link rel="stylesheet" href="/css/home.css?v=20261210a" th:href="@{/css/home.css(v='20261210a')}">
   <style>
     /* Critical 3D CoverFlow CSS - Prevents unstyled vertical stacking */
     .hero-hot-col {
@@ -168,14 +168,16 @@
     <section class="hero-spotlight" id="heroSpotlight" aria-label="Spotlight Movies">
       <!-- Dynamic Backdrop Layer (Updated when user picks a film in the rail) -->
       <div class="hero-backdrop-layer" id="heroBackdrop"
-        th:style="${spotlightMovies != null and !spotlightMovies.isEmpty() and spotlightMovies[0].bannerUrl != null ? 'background-image: url(' + spotlightMovies[0].bannerUrl + ');' : ''}">
+        th:style="${spotlightMovies != null and !spotlightMovies.isEmpty() ? 'background-image: url(' + (spotlightMovies[0].bannerUrl != null and !#strings.isEmpty(spotlightMovies[0].bannerUrl) ? spotlightMovies[0].bannerUrl : spotlightMovies[0].posterUrl) + ');' : ''}">
       </div>
 
       <!-- Floating Hero Slide Navigation Arrows (Prev / Next) -->
-      <button type="button" class="hero-slide-arrow hero-arrow-prev" id="heroSlidePrev" aria-label="Previous movie">
+      <button type="button" class="hero-slide-arrow hero-arrow-prev" id="heroSlidePrev" aria-label="Previous movie"
+        th:if="${spotlightMovies != null and spotlightMovies.size() > 1}">
         <span aria-hidden="true">❮</span>
       </button>
-      <button type="button" class="hero-slide-arrow hero-arrow-next" id="heroSlideNext" aria-label="Next movie">
+      <button type="button" class="hero-slide-arrow hero-arrow-next" id="heroSlideNext" aria-label="Next movie"
+        th:if="${spotlightMovies != null and spotlightMovies.size() > 1}">
         <span aria-hidden="true">❯</span>
       </button>
 
@@ -185,6 +187,11 @@
           <!-- Left Column: Spotlight Movie Details (1/2) -->
           <div class="hero-content-wrap">
             <th:block th:if="${spotlightMovies != null and !spotlightMovies.isEmpty()}">
+              <div class="hero-rank-eyebrow" id="heroRankEyebrow" th:if="${heroShowingRanked}">
+                <span>★ TOP USER-RATED</span>
+                <span>·</span>
+                <span id="heroRankNumber">#1</span>
+              </div>
               <h1 class="hero-movie-title" id="heroTitle" th:text="${spotlightMovies[0].title}">Dune: Part Two</h1>
               <p class="hero-movie-synopsis" id="heroSynopsis" th:text="${spotlightMovies[0].synopsis}">Movie synopsis...</p>
 
@@ -192,6 +199,9 @@
                 <span class="meta-badge" id="heroAge"
                   th:classappend="${spotlightMovies[0].ageRating == 'P' ? 'badge-age-p' : (spotlightMovies[0].ageRating == 'T13' ? 'badge-age-t13' : (spotlightMovies[0].ageRating == 'T16' ? 'badge-age-t16' : 'badge-age-t18'))}"
                   th:text="${spotlightMovies[0].ageRating}">T16</span>
+                <span class="meta-badge badge-hero-rating" id="heroRating"
+                  th:style="${movieRatingAvgMap != null and movieRatingAvgMap[spotlightMovies[0].movieId] != null ? '' : 'display:none;'}"
+                  th:text="${movieRatingAvgMap != null and movieRatingAvgMap[spotlightMovies[0].movieId] != null ? '★ ' + #numbers.formatDecimal(movieRatingAvgMap[spotlightMovies[0].movieId], 1, 1) + ' (' + movieRatingCountMap[spotlightMovies[0].movieId] + (movieRatingCountMap[spotlightMovies[0].movieId] == 1 ? ' rating)' : ' ratings)') : ''}">★ 4.8 (12 ratings)</span>
                 <span id="heroDuration" th:text="${spotlightMovies[0].durationMinutes + ' mins'}">166 mins</span>
                 <span>·</span>
                 <span id="heroGenres" th:text="${spotlightMovies[0].genreNamesDisplay}">Action / Sci-Fi</span>
@@ -231,17 +241,23 @@
               <div class="hero-coverflow-stage" id="heroCoverflowStage">
                 <div th:each="movie, iter : ${spotlightMovies}" class="coverflow-card hot-mini-card"
                   th:classappend="${iter.index == 0 ? 'active' : ''}" th:data-index="${iter.index}"
+                  th:data-rank="${iter.count}"
                   th:data-clickable="${iter.index <= 2 || iter.index >= spotlightMovies.size() - 2 ? 'true' : 'false'}"
                   onclick="if(this.classList.contains('active') && this.dataset.movieId){window.location.href='/movies/'+encodeURIComponent(this.dataset.movieId);return;}if(window.coverflowGoToSlide){window.coverflowGoToSlide(this.dataset.index);}"
                   th:data-movie-id="${movie.movieId}" th:data-title="${movie.title}"
                   th:data-synopsis="${movie.synopsis}" th:data-age="${movie.ageRating}"
                   th:data-duration="${movie.durationMinutes + ' mins'}" th:data-genres="${movie.genreNamesDisplay}"
                   th:data-lang="${movie.language}"
+                  th:data-rating="${movieRatingAvgMap != null and movieRatingAvgMap[movie.movieId] != null ? #numbers.formatDecimal(movieRatingAvgMap[movie.movieId], 1, 1) : ''}"
+                  th:data-rating-count="${movieRatingCountMap != null and movieRatingCountMap[movie.movieId] != null ? movieRatingCountMap[movie.movieId] : 0}"
                   th:data-banner="${movie.bannerUrl != null and !#strings.isEmpty(movie.bannerUrl) ? movie.bannerUrl : movie.posterUrl}"
                   th:data-trailer="${movie.trailerUrl}">
                   <div class="coverflow-thumb hot-thumb-container">
                     <!-- Rank Badge 1, 2, 3... -->
                     <span class="coverflow-rank hot-rank-badge" th:text="${iter.count}">1</span>
+                    <span class="coverflow-rating-badge"
+                      th:if="${movieRatingAvgMap != null and movieRatingAvgMap[movie.movieId] != null}"
+                      th:text="${'★ ' + #numbers.formatDecimal(movieRatingAvgMap[movie.movieId], 1, 1)}">★ 4.8</span>
                     <img th:src="${movie.posterUrl}" th:alt="${movie.title}" loading="lazy"
                       onerror="this.onerror=null;this.src='/assets/img/crimson-horizon.webp'">
                     <div class="coverflow-glass-glare"></div>
@@ -251,7 +267,8 @@
               </div>
 
               <!-- Pagination Dots Indicator -->
-              <div class="coverflow-pagination" id="coverflowPagination" aria-label="Slide indicators">
+              <div class="coverflow-pagination" id="coverflowPagination" aria-label="Slide indicators"
+                th:if="${spotlightMovies != null and spotlightMovies.size() > 1}">
                 <button th:each="movie, iter : ${spotlightMovies}" type="button" class="coverflow-dot"
                   th:classappend="${iter.index == 0 ? 'active' : ''}" th:data-index="${iter.index}"
                   th:aria-label="${'Movie ' + iter.count}"></button>
@@ -351,81 +368,6 @@
         <span>🍿 FAST & EASY ONLINE BOOKING - INSTANT DIGITAL QR TICKETS WITH ZERO QUEUING</span>
       </div>
     </div>
-
-    <!-- =======================================================================
-         2.5. TOP USER-RATED MOVIES SECTION
-         ======================================================================= -->
-    <section class="top-rated-section" id="topRatedSection" aria-labelledby="topRatedHeading">
-      <style>
-        .top-rated-section { padding: 48px 0 12px; }
-        .top-rated-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; }
-        .top-rated-eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #f59e0b; margin-bottom: 6px; }
-        .top-rated-title { font-size: 1.75rem; font-weight: 800; margin: 0; color: var(--box-text-primary, #f8fafc); letter-spacing: 0.02em; }
-        .top-rated-sub { margin: 4px 0 0; font-size: 0.9rem; color: var(--box-text-secondary, #94a3b8); }
-        .top-rated-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px; }
-        @media (max-width: 1100px) { .top-rated-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-        @media (max-width: 768px) { .top-rated-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; } }
-        @media (max-width: 480px) { .top-rated-grid { grid-template-columns: 1fr; } }
-        .top-rated-card { background: var(--box-bg-card, #11131f); border: 1px solid var(--box-border-color, rgba(255,255,255,0.08)); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; transition: transform 0.2s ease, border-color 0.2s ease; }
-        .top-rated-card:hover { transform: translateY(-4px); border-color: rgba(245, 158, 11, 0.45); }
-        .top-rated-poster-wrap { position: relative; aspect-ratio: 2 / 3; overflow: hidden; background: #0a0b12; }
-        .top-rated-poster-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
-        .top-rated-rank { position: absolute; top: 10px; left: 10px; background: linear-gradient(135deg, #f59e0b, #d97706); color: #111827; font-weight: 900; font-size: 0.8rem; padding: 4px 10px; border-radius: 999px; box-shadow: 0 4px 12px rgba(0,0,0,0.4); }
-        .top-rated-score-pill { position: absolute; bottom: 10px; right: 10px; display: inline-flex; align-items: center; gap: 5px; background: rgba(10, 11, 18, 0.88); border: 1px solid rgba(245, 158, 11, 0.55); color: #fbbf24; font-weight: 800; font-size: 0.85rem; padding: 4px 10px; border-radius: 999px; backdrop-filter: blur(6px); }
-        .top-rated-body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
-        .top-rated-movie-title { margin: 0; font-size: 1rem; font-weight: 700; color: var(--box-text-primary, #f8fafc); line-height: 1.3; }
-        .top-rated-movie-title a { color: inherit; text-decoration: none; }
-        .top-rated-movie-title a:hover { color: var(--box-accent, #e11d48); }
-        .top-rated-meta { font-size: 0.82rem; color: var(--box-text-secondary, #94a3b8); margin: 0; }
-        .top-rated-actions { display: flex; gap: 8px; margin-top: auto; padding-top: 6px; }
-        .top-rated-actions a { flex: 1; text-align: center; font-size: 0.8rem; font-weight: 600; padding: 7px 10px; border-radius: 8px; text-decoration: none; }
-        .top-rated-empty { background: var(--box-bg-card, #11131f); border: 1px dashed var(--box-border-color, rgba(255,255,255,0.14)); border-radius: 14px; padding: 28px 20px; text-align: center; color: var(--box-text-secondary, #94a3b8); font-size: 0.92rem; }
-        .card-badge-user-rating { position: absolute; bottom: 10px; left: 10px; display: inline-flex; align-items: center; gap: 4px; background: rgba(10, 11, 18, 0.86); border: 1px solid rgba(245, 158, 11, 0.5); color: #fbbf24; font-weight: 700; font-size: 0.76rem; padding: 3px 8px; border-radius: 999px; z-index: 3; }
-      </style>
-      <div class="cinema-container">
-        <div class="top-rated-header">
-          <div>
-            <div class="top-rated-eyebrow">★ Audience Favorites</div>
-            <h2 class="top-rated-title" id="topRatedHeading">TOP USER-RATED MOVIES</h2>
-            <p class="top-rated-sub">Highest-rated films voted by verified BOX Cinema moviegoers.</p>
-          </div>
-        </div>
-
-        <div class="top-rated-grid" th:if="${topRatedMovies != null and !topRatedMovies.isEmpty()}">
-          <article class="top-rated-card" th:each="item, stat : ${topRatedMovies}">
-            <div class="top-rated-poster-wrap">
-              <span class="top-rated-rank" th:text="${'#' + (stat.index + 1)}">#1</span>
-              <span class="top-rated-score-pill">
-                <span>★</span>
-                <span th:text="${item.formattedRating}">4.8</span>
-              </span>
-              <a th:href="@{/movies/{id}(id=${item.movieId})}">
-                <img th:src="${item.posterUrl}" th:alt="${item.title}" loading="lazy"
-                     onerror="this.onerror=null;this.src='/assets/img/crimson-horizon.webp'">
-              </a>
-            </div>
-            <div class="top-rated-body">
-              <h3 class="top-rated-movie-title">
-                <a th:href="@{/movies/{id}(id=${item.movieId})}" th:text="${item.title}">Movie Title</a>
-              </h3>
-              <p class="top-rated-meta">
-                <span th:text="${item.ratingCount + (item.ratingCount == 1 ? ' rating' : ' ratings')}">5 ratings</span>
-                <span th:if="${item.genres != null and !#strings.isEmpty(item.genres)}" th:text="${' · ' + item.genres}"> · Action</span>
-              </p>
-              <div class="top-rated-actions">
-                <a th:if="${item.status == 'NOW_SHOWING'}" class="btn-pop-buy"
-                   th:href="@{/booking/buy-tickets(movieId=${item.movieId})}">Buy Tickets</a>
-                <a class="btn-pop-detail" th:href="@{/movies/{id}(id=${item.movieId})}">Details &amp; Reviews</a>
-              </div>
-            </div>
-          </article>
-        </div>
-
-        <div class="top-rated-empty" th:if="${topRatedMovies == null or topRatedMovies.isEmpty()}">
-          No user ratings yet — open any movie and rate it after watching to feature it in Top User-Rated Movies!
-        </div>
-      </div>
-    </section>
 
     <!-- =======================================================================
          3. SECTION "MOVIES" CATALOG WITH HOVER PREVIEW POPOVER (MATCHING IMAGE 2)
@@ -757,8 +699,8 @@
 
   <!-- Bootstrap 5.3 Bundle -->
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-  <script type="module" src="/js/modules/navbar.js?v=20261127a"
-    th:src="@{/js/modules/navbar.js(v='20261127a')}"></script>
+  <script type="module" src="/js/modules/navbar.js?v=20261210a"
+    th:src="@{/js/modules/navbar.js(v='20261210a')}"></script>
   <script type="module" src="/js/modules/booking-links.js?v=1.1"
     th:src="@{/js/modules/booking-links.js(v='1.1')}"></script>
   <script>
