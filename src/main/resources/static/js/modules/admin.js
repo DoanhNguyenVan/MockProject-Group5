@@ -2,7 +2,7 @@ import { getSeatSvg } from "./seat-icons.js?v=3.2";
 import { getCsrfHeaders } from '../core/http-client.js';
 import { ADMIN_SECTIONS } from './admin-config.js?v=2.3';
 import { createAdminPreview } from './admin-preview.js?v=2.0';
-import { recordLabel, filterRecords, paginateRecords, validateAdminRecord, deleteBlockReason, summarizeSales, createSeatLayout, reportCsv } from './admin-model.js?v=2.0';
+import { recordLabel, filterRecords, paginateRecords, validateAdminRecord, deleteBlockReason, summarizeSales, createSeatLayout, reportCsv } from './admin-model.js?v=2.1';
 
 const STORAGE_KEY = 'box_admin_preview_v1';
 
@@ -831,6 +831,8 @@ export function initAdmin(doc = document) {
     const allDays = Object.entries(summary.days).sort(([a], [b]) => a.localeCompare(b));
     const days = allDays.slice(-10);
     if (!days.length) {
+      const metaEl = get('adminRevenueMeta');
+      if (metaEl && target === 'adminRevenueChart') metaEl.replaceChildren();
       container.append(element('p', 'No paid sales recorded for this period.', 'admin-muted'));
       return;
     }

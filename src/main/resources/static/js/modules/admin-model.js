@@ -83,15 +83,31 @@ export function deleteBlockReason(section, id, state) {
   return '';
 }
 
+const SETTLED_SALE_STATUSES = new Set(['PAID', 'CONFIRMED', 'PARTIALLY_REFUNDED']);
+
 export function summarizeSales(sales, from, to, cinemaId = '') {
-  const filtered = sales.filter(sale => sale.date >= from && sale.date <= to && (!cinemaId || sale.cinemaId === cinemaId) && sale.status === 'PAID');
+  const filtered = sales.filter(sale => {
+    const st = String(sale.status || '').toUpperCase();
+    return sale.date >= from && sale.date <= to
+      && (!cinemaId || String(sale.cinemaId) === String(cinemaId))
+      && SETTLED_SALE_STATUSES.has(st);
+  });
   const days = {}, movies = {};
+  let totalRevenue = 0;
+  let totalTickets = 0;
   for (const sale of filtered) {
-    days[sale.date] = (days[sale.date] || 0) + sale.revenue;
-    const movie = movies[sale.movieId] ||= { movieId: sale.movieId, tickets: 0, revenue: 0 };
-    movie.tickets += sale.tickets; movie.revenue += sale.revenue;
+    const rev = Number(sale.revenue) || 0;
+    const tix = Number(sale.tickets) || 0;
+    totalRevenue += rev;
+    totalTickets += tix;
+    days[sale.date] = (days[sale.date] || 0) + rev;
+    if (sale.movieId) {
+      const movie = movies[sale.movieId] ||= { movieId: sale.movieId, tickets: 0, revenue: 0 };
+      movie.tickets += tix;
+      movie.revenue += rev;
+    }
   }
-  return { revenue: filtered.reduce((sum, sale) => sum + sale.revenue, 0), tickets: filtered.reduce((sum, sale) => sum + sale.tickets, 0), orders: filtered.length, days, movies: Object.values(movies).sort((a, b) => b.revenue - a.revenue), records: filtered };
+  return { revenue: totalRevenue, tickets: totalTickets, orders: filtered.length, days, movies: Object.values(movies).sort((a, b) => b.revenue - a.revenue), records: filtered };
 }
 
 export function createSeatLayout(rows, columns, typeId, defaultStatus = 'UNAVAILABLE') {

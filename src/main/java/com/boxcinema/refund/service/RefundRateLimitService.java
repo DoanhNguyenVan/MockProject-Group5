@@ -53,6 +53,7 @@ public class RefundRateLimitService {
 
     private static final long TEN_MINUTES_SECONDS = 600L;
     private static final long ONE_HOUR_SECONDS = 3600L;
+    private static final int PRUNE_THRESHOLD = 512;
 
     private final Map<String, Deque<Long>> slidingBuckets = new ConcurrentHashMap<>();
     private final Object reservationMonitor = new Object();
@@ -176,6 +177,13 @@ public class RefundRateLimitService {
         long ipWindowMs = Math.max(1L, ipWindowSec) * 1000L;
 
         synchronized (reservationMonitor) {
+            if (slidingBuckets.size() > PRUNE_THRESHOLD) {
+                long maxWindowMs = Math.max(customerWindowMs, ipWindowMs);
+                slidingBuckets.entrySet().removeIf(entry -> {
+                    Deque<Long> d = entry.getValue();
+                    return d == null || d.isEmpty() || (nowMs - d.peekLast()) >= maxWindowMs;
+                });
+            }
             Deque<Long> customerDeque = null;
             if (customerKey != null) {
                 customerDeque = slidingBuckets.computeIfAbsent(customerScope + ":" + customerKey, k -> new ArrayDeque<>());

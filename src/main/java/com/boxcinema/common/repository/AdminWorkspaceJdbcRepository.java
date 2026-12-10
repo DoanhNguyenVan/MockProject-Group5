@@ -243,7 +243,10 @@ public class AdminWorkspaceJdbcRepository {
                 "SELECT b.booking_id, b.booking_code, DATE_FORMAT(b.booked_at, '%Y-%m-%d') as sale_date, " +
                         "s.movie_id, COALESCE(b.cinema_id, r.cinema_id) AS cinema_id, " +
                         "(SELECT COUNT(*) FROM booking_seats bs WHERE bs.booking_id = b.booking_id) as seat_cnt, " +
-                        "b.total_amount, b.booking_status " +
+                        "b.total_amount, b.booking_status, " +
+                        "COALESCE((SELECT SUM(rr.approved_cash_total) FROM refund_requests rr " +
+                        "WHERE rr.booking_id = b.booking_id " +
+                        "AND (rr.request_status = 'COMPLETED' OR rr.payout_status = 'SUCCEEDED')), 0) AS refunded_cash " +
                         "FROM bookings b " +
                         "LEFT JOIN showtimes s ON b.showtime_id = s.showtime_id " +
                         "LEFT JOIN rooms r ON s.room_id = r.room_id " +
@@ -260,9 +263,20 @@ public class AdminWorkspaceJdbcRepository {
                     sl.put("tickets", rs.getInt("seat_cnt"));
                     String st = rs.getString("booking_status");
                     BigDecimal totalAmt = rs.getBigDecimal("total_amount");
-                    sl.put("revenue", ("CANCELLED".equalsIgnoreCase(st) || "REFUNDED".equalsIgnoreCase(st))
-                            ? BigDecimal.ZERO
-                            : (totalAmt != null ? totalAmt : BigDecimal.ZERO));
+                    BigDecimal safeTotal = totalAmt != null ? totalAmt : BigDecimal.ZERO;
+                    BigDecimal refundedCash = rs.getBigDecimal("refunded_cash");
+                    BigDecimal safeRefunded = refundedCash != null ? refundedCash : BigDecimal.ZERO;
+                    BigDecimal netRevenue;
+                    if ("CANCELLED".equalsIgnoreCase(st)
+                            || "REFUNDED".equalsIgnoreCase(st)
+                            || "PAID_SEAT_CONFLICT".equalsIgnoreCase(st)) {
+                        netRevenue = BigDecimal.ZERO;
+                    } else if ("PARTIALLY_REFUNDED".equalsIgnoreCase(st)) {
+                        netRevenue = safeTotal.subtract(safeRefunded).max(BigDecimal.ZERO);
+                    } else {
+                        netRevenue = safeTotal;
+                    }
+                    sl.put("revenue", netRevenue);
                     sl.put("status", st);
                     return sl;
                 });

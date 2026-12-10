@@ -20,7 +20,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public class SeatRealtimePushService {
 
     private static final Logger log = LoggerFactory.getLogger(SeatRealtimePushService.class);
-    private static final long SSE_TIMEOUT_MS = 30 * 60 * 1000L; // 30 minutes
+    private static final long SSE_TIMEOUT_MS = 5 * 60 * 1000L; // 5 minutes
 
     private final Map<Long, CopyOnWriteArrayList<SseEmitter>> subscribersByShowtime = new ConcurrentHashMap<>();
 

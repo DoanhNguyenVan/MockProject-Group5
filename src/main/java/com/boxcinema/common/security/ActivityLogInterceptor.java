@@ -41,25 +41,27 @@ public class ActivityLogInterceptor implements HandlerInterceptor {
             return; // Only log page navigation (GET requests)
         }
 
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated() || "anonymousUser".equals(auth.getPrincipal())) {
+            return;
+        }
+
         Long userId = null;
         String email = null;
-        String role = "GUEST";
+        String role = "CUSTOMER";
 
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
-            if (auth.getPrincipal() instanceof BoxCinemaUserDetails userDetails && userDetails.getUserSummary() != null) {
-                userId = userDetails.getUserSummary().getUserId();
-                email = userDetails.getUsername();
-                role = userDetails.getUserSummary().getRole() != null ? userDetails.getUserSummary().getRole() : "CUSTOMER";
-            } else {
-                email = auth.getName();
-                role = auth.getAuthorities().stream()
-                        .map(Object::toString)
-                        .filter(r -> r.startsWith("ROLE_"))
-                        .map(r -> r.substring(5))
-                        .findFirst()
-                        .orElse("USER");
-            }
+        if (auth.getPrincipal() instanceof BoxCinemaUserDetails userDetails && userDetails.getUserSummary() != null) {
+            userId = userDetails.getUserSummary().getUserId();
+            email = userDetails.getUsername();
+            role = userDetails.getUserSummary().getRole() != null ? userDetails.getUserSummary().getRole() : "CUSTOMER";
+        } else {
+            email = auth.getName();
+            role = auth.getAuthorities().stream()
+                    .map(Object::toString)
+                    .filter(r -> r.startsWith("ROLE_"))
+                    .map(r -> r.substring(5))
+                    .findFirst()
+                    .orElse("USER");
         }
 
         String ip = resolveClientIp(request);

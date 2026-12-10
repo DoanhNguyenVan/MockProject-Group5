@@ -722,7 +722,7 @@ public class PayOsPayoutService {
         });
     }
 
-    @Scheduled(fixedDelayString = "${payos.payout.reconcile-poll-interval-ms:30000}")
+    @Scheduled(fixedDelayString = "${payos.payout.reconcile-poll-interval-ms:60000}")
     public void runScheduledPayoutReconcile() {
         if (!"LIVE".equalsIgnoreCase(trimSafe(mode))) {
             return;

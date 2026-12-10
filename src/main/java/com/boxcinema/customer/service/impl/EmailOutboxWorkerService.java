@@ -105,7 +105,7 @@ public class EmailOutboxWorkerService {
         this.leaseTimeoutSeconds = Math.max(0L, seconds);
     }
 
-    @Scheduled(fixedDelay = 5000)
+    @Scheduled(fixedDelayString = "${app.email.outbox-poll-interval-ms:15000}")
     public void processOutbox() {
         if (txTemplate == null && emailService != null && mailSender == null) {
             processOutboxLegacy();

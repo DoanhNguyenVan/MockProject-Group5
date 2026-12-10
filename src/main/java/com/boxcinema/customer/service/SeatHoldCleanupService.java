@@ -57,7 +57,7 @@ public class SeatHoldCleanupService {
         this.foodService = foodService;
     }
 
-    @Scheduled(fixedDelayString = "${app.booking.hold-cleanup-interval-ms:5000}")
+    @Scheduled(fixedDelayString = "${app.booking.hold-cleanup-interval-ms:30000}")
     @Transactional
     public void scheduledReleaseExpiredHolds() {
         int released = releaseExpiredHolds();

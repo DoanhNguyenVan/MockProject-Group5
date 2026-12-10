@@ -31,6 +31,7 @@ public class AuthRateLimitService {
 
     private static final long ONE_HOUR_SECONDS = 3600L;
     private static final long FIFTEEN_MINUTES_SECONDS = 900L;
+    private static final int PRUNE_THRESHOLD = 512;
 
     private final Map<String, WindowState> counters = new ConcurrentHashMap<>();
     private final OtpProperties otpProperties;
@@ -118,6 +119,9 @@ public class AuthRateLimitService {
         String cleanKey = (clientKey == null || clientKey.isBlank()) ? "local" : clientKey.trim();
         String key = bucket + ":" + cleanKey;
         long nowSec = System.currentTimeMillis() / 1000L;
+        if (counters.size() > PRUNE_THRESHOLD) {
+            counters.entrySet().removeIf(entry -> entry.getValue().windowEnd <= nowSec);
+        }
         AtomicReference<Long> exceededRetryAfter = new AtomicReference<>();
 
         counters.compute(key, (k, current) -> {
@@ -145,6 +149,10 @@ public class AuthRateLimitService {
 
     public void clearAll() {
         counters.clear();
+    }
+
+    int activeBucketCount() {
+        return counters.size();
     }
 
     private String normalizeEmailKey(String cleanEmail) {

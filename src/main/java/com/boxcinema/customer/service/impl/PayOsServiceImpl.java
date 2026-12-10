@@ -876,7 +876,7 @@ public class PayOsServiceImpl implements PayOsService {
      * the existing idempotent webhook path.
      */
     @org.springframework.scheduling.annotation.Scheduled(
-            fixedDelayString = "${payos.collection.reconcile-poll-interval-ms:15000}",
+            fixedDelayString = "${payos.collection.reconcile-poll-interval-ms:60000}",
             initialDelayString = "${payos.collection.reconcile-initial-delay-ms:30000}")
     public void scheduledReconcileCollectionPayments() {
         if (!"LIVE".equalsIgnoreCase(collectionMode == null ? "" : collectionMode.trim())) {

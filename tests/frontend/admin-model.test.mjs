@@ -147,3 +147,23 @@ test('exports quoted sample CSV and prevents formula injection from movie titles
   assert.ok(csv.includes('"\'=HYPERLINK(""bad"")"'));
   assert.ok(csv.includes('120000'));
 });
+
+test('summarizeSales aggregates CONFIRMED/PAID/PARTIALLY_REFUNDED, excludes conflicts/refunds, and skips blank movieId in Top Movies', () => {
+  const sales = [
+    { movieId: 'm1', cinemaId: 'c1', date: '2026-12-09', revenue: 180000, tickets: 2, status: 'CONFIRMED' },
+    { movieId: 'm2', cinemaId: 'c1', date: '2026-12-09', revenue: 120000, tickets: 1, status: 'PAID' },
+    { movieId: 'm1', cinemaId: 'c1', date: '2026-12-10', revenue: 90000, tickets: 1, status: 'PARTIALLY_REFUNDED' },
+    { movieId: '', cinemaId: 'c1', date: '2026-12-10', revenue: 89000, tickets: 0, status: 'CONFIRMED' },
+    { movieId: 'm2', cinemaId: 'c1', date: '2026-12-10', revenue: 200000, tickets: 2, status: 'PAID_SEAT_CONFLICT' },
+    { movieId: 'm2', cinemaId: 'c1', date: '2026-12-10', revenue: 150000, tickets: 1, status: 'REFUNDED' },
+    { movieId: 'm2', cinemaId: 'c1', date: '2026-12-10', revenue: 150000, tickets: 1, status: 'CANCELLED' }
+  ];
+  const summary = summarizeSales(sales, '2026-12-01', '2026-12-31', 'c1');
+  assert.equal(summary.revenue, 479000);
+  assert.equal(summary.tickets, 4);
+  assert.equal(summary.orders, 4);
+  assert.deepEqual(summary.days, { '2026-12-09': 300000, '2026-12-10': 179000 });
+  assert.equal(summary.movies.length, 2);
+  assert.deepEqual(summary.movies[0], { movieId: 'm1', tickets: 3, revenue: 270000 });
+  assert.deepEqual(summary.movies[1], { movieId: 'm2', tickets: 1, revenue: 120000 });
+});

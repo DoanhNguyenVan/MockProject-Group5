@@ -16,6 +16,9 @@ import java.util.Set;
  */
 public final class ImageUploadSupport {
 
+    public static final int MAX_IMAGE_DIMENSION = 6000;
+    public static final long MAX_IMAGE_PIXELS = 25_000_000L;
+
     public static final Set<String> ALLOWED_MIME_TYPES = Set.of(
             "image/jpeg",
             "image/jpg",
@@ -80,8 +83,13 @@ public final class ImageUploadSupport {
                 ImageReader reader = readers.next();
                 try {
                     reader.setInput(iis, true, true);
-                    if (reader.getWidth(0) <= 0 || reader.getHeight(0) <= 0) {
+                    int width = reader.getWidth(0);
+                    int height = reader.getHeight(0);
+                    if (width <= 0 || height <= 0) {
                         throw new IllegalArgumentException("The uploaded file has invalid image dimensions.");
+                    }
+                    if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION || ((long) width * height) > MAX_IMAGE_PIXELS) {
+                        throw new IllegalArgumentException("Image dimensions are too large. Maximum allowed is 6000x6000 (25 megapixels).");
                     }
                 } finally {
                     reader.dispose();
