@@ -552,18 +552,27 @@ export function initRefundDetailPage(doc = globalThis.document, fetchImpl = glob
   async function loadDetail() {
     if (!refundId) return;
     get('refundDetailError')?.classList.add('d-none');
-    const res = await fetchImpl(`${apiBase}/refunds/${refundId}`, { credentials: 'same-origin' });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
+    try {
+      const res = await fetchImpl(`${apiBase}/refunds/${refundId}`, { credentials: 'same-origin' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (get('refundDetailError')) {
+          get('refundDetailError').classList.remove('d-none');
+          get('refundDetailError').textContent = data.message || `Unable to load refund request (HTTP ${res.status}).`;
+        }
+        container.replaceChildren();
+        return null;
+      }
+      render(data);
+      return data;
+    } catch (err) {
       if (get('refundDetailError')) {
         get('refundDetailError').classList.remove('d-none');
-        get('refundDetailError').textContent = data.message || 'Unable to load refund request.';
+        get('refundDetailError').textContent = err?.message || 'Network or server error while loading refund details.';
       }
       container.replaceChildren();
       return null;
     }
-    render(data);
-    return data;
   }
 
   loadDetail();

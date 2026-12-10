@@ -28,4 +28,4 @@ ENV MALLOC_ARENA_MAX=2
 EXPOSE 8080 10000
 
 # Memory-optimized flags for Render Free Tier (512MB RAM) — prevents OOM 502 crashes on heavy endpoints
-ENTRYPOINT ["sh", "-c", "java -Duser.timezone=Asia/Ho_Chi_Minh -Xmx176m -Xms48m -XX:MaxMetaspaceSize=96m -Xss256k -XX:ReservedCodeCacheSize=24m -XX:MaxDirectMemorySize=16m -XX:+TieredCompilation -XX:TieredStopAtLevel=1 -XX:+UseSerialGC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -Dserver.port=${PORT:-10000} -jar app.jar"]
+ENTRYPOINT ["sh", "-c", "java -Duser.timezone=Asia/Ho_Chi_Minh -Xmx160m -Xms48m -XX:MaxMetaspaceSize=136m -Xss256k -XX:ReservedCodeCacheSize=24m -XX:MaxDirectMemorySize=16m -XX:+TieredCompilation -XX:TieredStopAtLevel=1 -XX:+UseSerialGC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -Dserver.port=${PORT:-10000} -jar app.jar"]
